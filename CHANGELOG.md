@@ -5,12 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.3.1] - 2026-12-02
+## [0.3.1] - 2026-12-03
 
 ### Added
 
-- Add `Field.modulus()` and `Field.mulMod()`, modular multiplication with
-  Barrett reduction.
+- Add `Field.mulMod()`, modular multiplication with Barrett reduction, and
+  `Field.modulus()`, which builds the `Field.Modulus` it takes.
 
 ### Changed
 
