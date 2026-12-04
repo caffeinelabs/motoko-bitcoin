@@ -177,10 +177,10 @@ Since 0.2.2 the benchmarks are compiled with the moc version pinned in
 versions: the difference comes from the measurement setup, not from a change in
 the code.
 
-Compared with 0.2.2, version 0.3.0 verifies an ECDSA signature on secp256k1
-in 50.2M instructions instead of 246.3M (4.9 times faster) and derives a BIP32
-path of depth 5 in 142.3M instead of 737.2M (5.2 times faster). On secp256r1,
-verification takes 141.8M instead of 253.0M (1.8 times faster).
+Compared with 0.2.2, version 0.3.1 verifies an ECDSA signature on secp256k1
+in 47.8M instructions instead of 246.3M (5.1 times faster) and derives a BIP32
+path of depth 5 in 142.1M instead of 737.2M (5.2 times faster). On secp256r1,
+verification takes 87.2M instead of 253.0M (2.9 times faster).
 [`bench/OPTIMIZATIONS.md`](https://github.com/caffeinelabs/motoko-bitcoin/blob/main/bench/OPTIMIZATIONS.md) lists what each
 optimization delivered.
 
