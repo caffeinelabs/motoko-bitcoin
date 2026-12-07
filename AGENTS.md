@@ -1,8 +1,8 @@
 # AGENTS.md
 
 `motoko-bitcoin` is a Motoko library of Bitcoin algorithms (addresses, scripts,
-transactions, BIP32, ECDSA, and hashing), published to Mops as
-[`bitcoin`](https://mops.one/bitcoin).
+transactions, BIP32, ECDSA and Schnorr signatures, and hashing), published to
+Mops as [`bitcoin`](https://mops.one/bitcoin).
 
 ## Setup
 
@@ -24,7 +24,8 @@ transactions, BIP32, ECDSA, and hashing), published to Mops as
 
 - `src/` holds the library modules: encodings and hashes at the top level,
   `src/bitcoin/` for addresses, scripts, and transactions, `src/ec/` for
-  elliptic-curve arithmetic, and `src/ecdsa/` for signatures.
+  elliptic-curve arithmetic, and `src/ecdsa/` and `src/schnorr/` for
+  signatures.
 - `test/` holds the tests (`*.test.mo`).
 - `bench/` holds the benchmarks (`*.bench.mo`).
 

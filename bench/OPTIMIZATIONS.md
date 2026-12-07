@@ -491,3 +491,21 @@ gain (the `mul` column), as they need no more doublings than one GLV half.
   width 5, on secp256k1: width 6 verify +3.3%, `mul` +6.0%, `mulAdd` +3.3%;
   width 7 verify +15.4%, `mul` +19.0%; width 4 verify +0.5%, `mul` +3.0%,
   but `mul` with a 57-bit scalar −6.0%. Width 5 stays.
+
+## BIP340 Schnorr verification
+
+`Schnorr.verify` (BIP340) reuses the machinery of the steps above: R = s·G −
+e·P is one `Jacobi.mulAdd`, with GLV, wNAF and the precomputed G tables, and
+the x coordinate is compared with r·Z² before the one inversion that the
+parity of y(R) needs. `bench/schnorr_verify.bench.mo`, on the valid vectors 0
+to 2 of BIP340 (32-byte messages), moc 2.2.7:
+
+| Operation                    |   Vector 0 |   Vector 1 |   Vector 2 |      Heap |
+| :--------------------------- | ---------: | ---------: | ---------: | --------: |
+| `verifyBytes`                | 52_523_187 | 53_439_660 | 53_178_278 |  3.53 MiB |
+| `verify` with a decoded key  | 47_027_713 | 47_943_857 | 47_685_215 |  3.18 MiB |
+| `decodePublicKey` (`lift_x`) |  5_464_059 |  5_464_376 |  5_461_763 | 353.1 KiB |
+
+`verify` costs about as much as ECDSA verification (47_839_451), which has a
+scalar inversion instead of the affine y. Most of the difference to
+`verifyBytes` is `lift_x`, a square root by the addition chain of step 8.
