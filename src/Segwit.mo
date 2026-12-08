@@ -13,6 +13,8 @@ import Nat "mo:core/Nat";
 import Nat16 "mo:core/Nat16";
 import Nat32 "mo:core/Nat32";
 import Nat8 "mo:core/Nat8";
+import Runtime "mo:core/Runtime";
+import Text "mo:core/Text";
 import { type Result } "mo:core/Types";
 import VarArray "mo:core/VarArray";
 
@@ -71,27 +73,73 @@ module {
       return #err("Program size does not match witness version.");
     };
 
-    // The version, then the program in groups of five bits, the last one
-    // padded with zeros. Group k starts at bit 5k, in byte 5k / 8.
-    let values = Array.tabulate<Nat8>(
-      1 + (programSize * 8 + 4) / 5,
-      func(k) {
-        if (k == 0) return version;
-        let bit = 5 * (k.toNat32() - 1);
-        let i = (bit >> 3).toNat();
-        let next : Nat32 = if (i + 1 < programSize) program[i + 1].toNat16().toNat32() else 0;
-        (((program[i].toNat16().toNat32() << 8) | next) >> (11 - (bit & 7)) & 31).toNat16().toNat8();
-      },
-    );
-
-    let encoding : Bech32.Encoding = if (version > 0) {
-      #BECH32M;
-    } else {
-      #BECH32;
+    // hrp | '1' | version | program in 5-bit groups | checksum, in one
+    // pass: each group is written and stepped into the checksum as it is
+    // cut from the program. The hrp checks and the length limit are those
+    // of `Bech32.encode`, which traps on the same inputs.
+    let h = hrp.encodeUtf8();
+    let hn = h.size();
+    let n = hn + 2 + (programSize * 8 + 4) / 5;
+    assert hn > 0 and n + 6 <= 90;
+    let out = VarArray.repeat<Nat8>(0x31, n + 6); // '1'
+    var c : Nat32 = 1;
+    let hn32 = hn.toNat32();
+    var i : Nat32 = 0;
+    while (i < hn32) {
+      let b = h[i.toNat()];
+      assert b >= 0x21 and b <= 0x7e and not (b >= 0x41 and b <= 0x5a);
+      out[i.toNat()] := b;
+      c := step(c, b >> 5);
+      i +%= 1;
     };
-
+    c := step(c, 0);
+    i := 0;
+    while (i < hn32) {
+      c := step(c, h[i.toNat()] & 31);
+      i +%= 1;
+    };
+    c := step(c, version);
+    out[hn + 1] := charset[version.toNat()];
+    var o = (hn + 2).toNat32();
+    // `acc` holds the program's bits not yet cut, `bits` of them.
+    var acc : Nat32 = 0;
+    var bits : Nat32 = 0;
+    let ps = programSize.toNat32();
+    var p : Nat32 = 0;
+    while (p < ps) {
+      acc := (acc << 8) | program[p.toNat()].toNat16().toNat32();
+      bits +%= 8;
+      while (bits >= 5) {
+        bits -%= 5;
+        let v = ((acc >> bits) & 31).toNat16().toNat8();
+        c := step(c, v);
+        out[o.toNat()] := charset[v.toNat()];
+        o +%= 1;
+      };
+      p +%= 1;
+    };
+    if (bits > 0) {
+      let v = ((acc << (5 -% bits)) & 31).toNat16().toNat8();
+      c := step(c, v);
+      out[o.toNat()] := charset[v.toNat()];
+      o +%= 1;
+    };
+    // Six zero groups, then the constant of the encoding: Bech32 for
+    // version 0, Bech32m for the others. The checksum is the 30 bits left.
+    i := 0;
+    while (i < 6) {
+      c := step(c, 0);
+      i +%= 1;
+    };
+    c ^= if (version == 0) 1 else 0x2bc830a3;
+    var shift : Nat32 = 30;
+    while (shift > 0) {
+      shift -%= 5;
+      out[o.toNat()] := charset[((c >> shift) & 31).toNat()];
+      o +%= 1;
+    };
     // The checks above are those of `decode`, so the address is valid.
-    #ok(Bech32.encode(hrp, values, encoding));
+    #ok(arrayToText(out));
   };
 
   /// Decodes a SegWit address into `(hrp, witnessProgram)`.
@@ -164,6 +212,32 @@ module {
     };
 
     #ok(decodedHrp, { version; program = convertedData });
+  };
+
+  // prettier-ignore
+  let charset : [Nat8] = [
+    0x71, 0x70, 0x7a, 0x72, 0x79, 0x39, 0x78, 0x38, 0x67, 0x66, 0x32, 0x74, 0x76, 0x64, 0x77,
+    0x30, 0x73, 0x33, 0x6a, 0x6e, 0x35, 0x34, 0x6b, 0x68, 0x63, 0x65, 0x36, 0x6d, 0x75, 0x61,
+    0x37, 0x6c
+  ];
+
+  // One step of BIP173's polymod, as in `Bech32`.
+  func step(c : Nat32, value : Nat8) : Nat32 {
+    let c0 = c >> 25;
+    var r = ((c & 0x1ffffff) << 5) ^ value.toNat16().toNat32();
+    if (c0 & 1 != 0) r ^= 0x3b6a57b2;
+    if (c0 & 2 != 0) r ^= 0x26508e6d;
+    if (c0 & 4 != 0) r ^= 0x1ea119fa;
+    if (c0 & 8 != 0) r ^= 0x3d4233dd;
+    if (c0 & 16 != 0) r ^= 0x2a1462b3;
+    r;
+  };
+
+  func arrayToText(arr : [var Nat8]) : Text {
+    switch (arr.toBlob().decodeUtf8()) {
+      case (?t) t;
+      case null Runtime.trap("unreachable");
+    };
   };
 
   // Convert between two bases that are power of 2.
