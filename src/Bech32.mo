@@ -133,7 +133,7 @@ module {
     c ^= encodingConstant(encoding);
     i := 0;
     while (i < 6) {
-      output[hn + 1 + n + i] := charset[((c >> Nat32.fromNat(25 - 5 * i)) & 31).toNat()];
+      output[hn + 1 + n + i] := charset[((c >> (25 - 5 * i).toNat32()) & 31).toNat()];
       i += 1;
     };
     arrayToText(output);
