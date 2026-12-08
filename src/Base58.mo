@@ -30,7 +30,7 @@ module {
   ];
 
   // prettier-ignore
-  private let mapBase58 : [Nat] = [
+  private let mapBase58 : [Nat64] = [
     255,255,255,255,255,255,255,255, 255,255,255,255,255,255,255,255,
     255,255,255,255,255,255,255,255, 255,255,255,255,255,255,255,255,
     255,255,255,255,255,255,255,255, 255,255,255,255,255,255,255,255, 255, 0,
@@ -173,18 +173,32 @@ module {
     var next = pos + (digitCount + 4) % 5 + 1;
     while (pos < endPos) {
       var carry : Nat64 = 0;
-      while (pos < next) {
+      if (next == pos + 5) {
+        let d0 = mapBase58[input[pos].toNat()];
+        let d1 = mapBase58[input[pos + 1].toNat()];
+        let d2 = mapBase58[input[pos + 2].toNat()];
+        let d3 = mapBase58[input[pos + 3].toNat()];
+        let d4 = mapBase58[input[pos + 4].toNat()];
+        assert ((d0 | d1 | d2 | d3 | d4) < 64); // a digit is under 58, 255 isn't
+        carry := (((d0 *% 58 +% d1) *% 58 +% d2) *% 58 +% d3) *% 58 +% d4;
+        pos += 5;
+      } else while (pos < next) {
         let d = mapBase58[input[pos].toNat()];
         assert (d != 255);
-        carry := carry *% 58 +% Nat64.fromIntWrap(d);
+        carry := carry *% 58 +% d;
         pos += 1;
       };
       next += 5;
       let first = size - length : Nat;
       var j = size;
-      while (j > first or carry != 0) {
+      while (j > first) {
         j -= 1;
         carry +%= limbs[j] *% 656_356_768;
+        limbs[j] := carry & 0xffff_ffff;
+        carry >>= 32;
+      };
+      while (carry != 0) {
+        j -= 1;
         limbs[j] := carry & 0xffff_ffff;
         carry >>= 32;
       };
