@@ -10,8 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Speed up Bech32 and SegWit addresses: `Segwit.encode()` takes 89% fewer
-  instructions and `Segwit.decode()` 55–56% fewer, `Bech32.encode()` 70–75%
-  and `Bech32.decode()` 60–66%, with 57–92% less heap. `Segwit.encode()` no
+  instructions and `Segwit.decode()` 69–70% fewer, `Bech32.encode()` 71–78%
+  and `Bech32.decode()` 61–71%, with 70–92% less heap. `Segwit.encode()` no
   longer decodes the address it produces to check it.
 
 ## [0.3.1] - 2026-12-03
