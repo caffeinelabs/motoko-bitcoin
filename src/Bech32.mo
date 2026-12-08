@@ -117,10 +117,12 @@ module {
       output[i] := h[i];
       i += 1;
     };
-    i := 0;
-    while (i < n) {
-      output[hn + 1 + i] := charset[values[i].toNat()];
-      i += 1;
+    let start = (hn + 1).toNat32();
+    let n32 = n.toNat32();
+    var j : Nat32 = 0;
+    while (j < n32) {
+      output[(start +% j).toNat()] := charset[values[j.toNat()].toNat()];
+      j +%= 1;
     };
     // Six zero values, then the constant; the checksum is the 30 bits left,
     // from the top.
@@ -174,20 +176,21 @@ module {
     let inputData : Blob = input.encodeUtf8();
     let n = inputData.size();
 
-    var i = 0;
-    while (i < n) {
-      let c : Nat8 = inputData[i];
+    let n32 = n.toNat32();
+    var i : Nat32 = 0;
+    while (i < n32) {
+      let c : Nat8 = inputData[i.toNat()];
       if (c < CHARS_LOWLIMIT or c > CHARS_HIGHLIMIT) {
         return #err("Found unexpected character: " # c.toText());
       };
       if (c == CHAR_1) {
-        separatorIndex := i;
+        separatorIndex := i.toNat();
       } else if (c >= CHAR_a and c <= CHAR_z) {
         lowercase := true;
       } else if (c >= CHAR_A and c <= CHAR_Z) {
         uppercase := true;
       };
-      i += 1;
+      i +%= 1;
     };
 
     if (lowercase and uppercase) {
@@ -208,14 +211,16 @@ module {
     let output = VarArray.repeat<Nat8>(0, m - 6 : Nat);
     var error : ?Nat8 = null;
     var check = polymod(hrp, []);
-    i := 0;
-    while (i < m) {
-      let c = inputData[separatorIndex + 1 + i];
+    let start = (separatorIndex + 1).toNat32();
+    let valuesEnd = (n - 6 : Nat).toNat32();
+    var j = start;
+    while (j < n32) {
+      let c = inputData[j.toNat()];
       let value = reverseCharset[c.toNat()];
       if (value == 255) error := ?c;
       check := step(check, value);
-      if (i + 6 < m) output[i] := value;
-      i += 1;
+      if (j < valuesEnd) output[(j -% start).toNat()] := value;
+      j +%= 1;
     };
 
     // Return parsing error
@@ -268,23 +273,23 @@ module {
   // of each), then `values`.
   func polymod(hrp : [Nat8], values : [Nat8]) : Nat32 {
     var c : Nat32 = 1;
-    let hn = hrp.size();
-    var i = 0;
+    let hn = hrp.size().toNat32();
+    var i : Nat32 = 0;
     while (i < hn) {
-      c := step(c, hrp[i] >> 5);
-      i += 1;
+      c := step(c, hrp[i.toNat()] >> 5);
+      i +%= 1;
     };
     c := step(c, 0);
     i := 0;
     while (i < hn) {
-      c := step(c, hrp[i] & 31);
-      i += 1;
+      c := step(c, hrp[i.toNat()] & 31);
+      i +%= 1;
     };
     i := 0;
-    let n = values.size();
+    let n = values.size().toNat32();
     while (i < n) {
-      c := step(c, values[i]);
-      i += 1;
+      c := step(c, values[i.toNat()]);
+      i +%= 1;
     };
     c;
   };
