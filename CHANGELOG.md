@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Speed up Bech32 and SegWit addresses: `Segwit.encode()` takes 70% fewer
+  instructions and `Segwit.decode()` 31–34% fewer, `Bech32.encode()` 45–51%
+  and `Bech32.decode()` 41–56%, with 56–84% less heap. `Segwit.encode()` no
+  longer decodes the address it produces to check it.
+
 ## [0.3.1] - 2026-12-03
 
 ### Added
