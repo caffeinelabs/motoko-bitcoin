@@ -29,8 +29,6 @@ module {
     115, 116, 117, 118, 119, 120, 121, 122
   ];
 
-  private let pow58 : [Nat64] = [1, 58, 3_364, 195_112, 11_316_496];
-
   // prettier-ignore
   private let mapBase58 : [Nat] = [
     255,255,255,255,255,255,255,255, 255,255,255,255,255,255,255,255,
@@ -51,7 +49,7 @@ module {
     255,255,255,255,255,255,255,255,
   ];
 
-  func arrayToText(arr : [Nat8]) : Text {
+  func arrayToText(arr : [var Nat8]) : Text {
     switch (arr.toBlob().decodeUtf8()) {
       case (?t) t;
       case null Runtime.trap("unreachable");
@@ -273,16 +271,21 @@ module {
       top /= 58;
     };
     let total = if (length == 0) zeroes else zeroes + lead + 5 * (length - 1 : Nat);
-    arrayToText(
-      Array.tabulate<Nat8>(
-        total,
-        func(i) {
-          if (i < zeroes) return 0x31; // '1'
-          // Digit k from the end sits in limb k / 5, as digit k % 5.
-          let k = (total - 1 - i : Nat).toNat32();
-          base58Alphabet[(limbs[size - 1 - (k / 5).toNat()] / pow58[(k % 5).toNat()] % 58).toNat()];
-        },
-      )
-    );
+    let first = size - length : Nat;
+    let digits = VarArray.repeat<Nat8>(0x31, total); // '1'
+    var o = total;
+    var j = size;
+    while (o > zeroes) {
+      j -= 1;
+      var limb = limbs[j];
+      var d = if (j == first) lead else 5;
+      while (d > 0) {
+        d -= 1;
+        o -= 1;
+        digits[o] := base58Alphabet[(limb % 58).toNat()];
+        limb /= 58;
+      };
+    };
+    arrayToText(digits);
   };
 };
