@@ -99,44 +99,52 @@ module {
   /// - The encoded output would exceed the 90-character Bech32 limit.
   // Encode input in Bech32 or a Bech32m.
   public func encode(hrp : Text, values : [Nat8], encoding : Encoding) : Text {
-    assert hrp.size() > 0;
-
-    // Ensure HRP is lowercase.
-    for (c in hrp.chars()) {
-      assert (c <= '~' and c >= '!' and not (c <= 'Z' and c >= 'A'));
-    };
-
-    // hrp | '1' | values | checksum.
-    let h : [Nat8] = hrp.encodeUtf8().toArray();
+    // hrp | '1' | values | checksum. The hrp is non-empty lowercase ASCII
+    // from '!' to '~'.
+    let h = hrp.encodeUtf8();
     let hn = h.size();
     let n = values.size();
-    assert hn + 1 + n + 6 <= 90;
+    assert hn > 0 and hn + 1 + n + 6 <= 90;
     let output = VarArray.repeat<Nat8>(0x31, hn + 1 + n + 6); // '1'
-    var i = 0;
-    while (i < hn) {
-      output[i] := h[i];
-      i += 1;
+    var c : Nat32 = 1;
+    let hn32 = hn.toNat32();
+    var i : Nat32 = 0;
+    while (i < hn32) {
+      let b = h[i.toNat()];
+      assert b >= 0x21 and b <= 0x7e and not (b >= 0x41 and b <= 0x5a);
+      output[i.toNat()] := b;
+      c := step(c, b >> 5);
+      i +%= 1;
     };
-    let start = (hn + 1).toNat32();
+    c := step(c, 0);
+    i := 0;
+    while (i < hn32) {
+      c := step(c, h[i.toNat()] & 31);
+      i +%= 1;
+    };
     let n32 = n.toNat32();
-    var j : Nat32 = 0;
-    while (j < n32) {
-      output[(start +% j).toNat()] := charset[values[j.toNat()].toNat()];
-      j +%= 1;
+    var o = (hn + 1).toNat32();
+    i := 0;
+    while (i < n32) {
+      let v = values[i.toNat()];
+      c := step(c, v);
+      output[o.toNat()] := charset[v.toNat()];
+      o +%= 1;
+      i +%= 1;
     };
     // Six zero values, then the constant; the checksum is the 30 bits left,
     // from the top.
-    var c = polymod(h, values);
     i := 0;
     while (i < 6) {
       c := step(c, 0);
-      i += 1;
+      i +%= 1;
     };
     c ^= encodingConstant(encoding);
-    i := 0;
-    while (i < 6) {
-      output[hn + 1 + n + i] := charset[((c >> (25 - 5 * i).toNat32()) & 31).toNat()];
-      i += 1;
+    var shift : Nat32 = 30;
+    while (shift > 0) {
+      shift -%= 5;
+      output[o.toNat()] := charset[((c >> shift) & 31).toNat()];
+      o +%= 1;
     };
     arrayToText(output);
   };
@@ -210,7 +218,7 @@ module {
     let m : Nat = n - separatorIndex - 1;
     let output = VarArray.repeat<Nat8>(0, m - 6 : Nat);
     var error : ?Nat8 = null;
-    var check = polymod(hrp, []);
+    var check = polymod(hrp);
     let start = (separatorIndex + 1).toNat32();
     let valuesEnd = (n - 6 : Nat).toNat32();
     var j = start;
@@ -270,8 +278,8 @@ module {
 
   // The polymod state after the expanded hrp (BIP173's `bech32_hrp_expand`:
   // the high three bits of each character, a zero, then the low five bits
-  // of each), then `values`.
-  func polymod(hrp : [Nat8], values : [Nat8]) : Nat32 {
+  // of each).
+  func polymod(hrp : [Nat8]) : Nat32 {
     var c : Nat32 = 1;
     let hn = hrp.size().toNat32();
     var i : Nat32 = 0;
@@ -283,12 +291,6 @@ module {
     i := 0;
     while (i < hn) {
       c := step(c, hrp[i.toNat()] & 31);
-      i +%= 1;
-    };
-    i := 0;
-    let n = values.size().toNat32();
-    while (i < n) {
-      c := step(c, values[i.toNat()]);
       i +%= 1;
     };
     c;
