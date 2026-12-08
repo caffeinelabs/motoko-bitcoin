@@ -106,22 +106,15 @@ module {
     let n = values.size();
     assert hn > 0 and hn + 1 + n + 6 <= 90;
     let output = VarArray.repeat<Nat8>(0x31, hn + 1 + n + 6); // '1'
-    var c : Nat32 = 1;
     let hn32 = hn.toNat32();
     var i : Nat32 = 0;
     while (i < hn32) {
       let b = h[i.toNat()];
       assert b >= 0x21 and b <= 0x7e and not (b >= 0x41 and b <= 0x5a);
       output[i.toNat()] := b;
-      c := step(c, b >> 5);
       i +%= 1;
     };
-    c := step(c, 0);
-    i := 0;
-    while (i < hn32) {
-      c := step(c, h[i.toNat()] & 31);
-      i +%= 1;
-    };
+    var c = hrpState(h);
     let n32 = n.toNat32();
     var o = (hn + 1).toNat32();
     i := 0;
@@ -211,14 +204,14 @@ module {
     };
 
     // Extract HRP
-    let hrp = Array.tabulate<Nat8>(separatorIndex, func(j) = toLower(inputData[j]));
+    let hrp = Array.tabulate<Nat8>(separatorIndex, func(j) = toLower(inputData[j])).toBlob();
 
     // The values, with the checksum over them; the last six, the checksum
     // itself, are not part of the output.
     let m : Nat = n - separatorIndex - 1;
     let output = VarArray.repeat<Nat8>(0, m - 6 : Nat);
     var error : ?Nat8 = null;
-    var check = polymod(hrp);
+    var check = hrpState(hrp);
     let start = (separatorIndex + 1).toNat32();
     let valuesEnd = (n - 6 : Nat).toNat32();
     var j = start;
@@ -245,7 +238,7 @@ module {
       return #err("Checksum verification failed.");
     };
 
-    switch (hrp.toBlob().decodeUtf8()) {
+    switch (hrp.decodeUtf8()) {
       case (?hrpText) #ok(encodingType, hrpText, output.toArray());
       case null #err("Failed to decode HRP.");
     };
@@ -276,21 +269,26 @@ module {
     r;
   };
 
-  // The polymod state after the expanded hrp (BIP173's `bech32_hrp_expand`:
-  // the high three bits of each character, a zero, then the low five bits
-  // of each).
-  func polymod(hrp : [Nat8]) : Nat32 {
+  // The polymod state after the expanded hrp `h` (BIP173's
+  // `bech32_hrp_expand`: the high three bits of each character, a zero,
+  // then the low five bits of each). "bc", "tb" and "bcrt" are constants.
+  func hrpState(h : Blob) : Nat32 {
+    let n = h.size();
+    if (n == 2) {
+      if (h[0] == 0x62 and h[1] == 0x63) return 0x2318043; // bc
+      if (h[0] == 0x74 and h[1] == 0x62) return 0x2318282; // tb
+    } else if (n == 4 and h == ("bcrt" : Blob)) return 0x1775e10d;
     var c : Nat32 = 1;
-    let hn = hrp.size().toNat32();
+    let n32 = n.toNat32();
     var i : Nat32 = 0;
-    while (i < hn) {
-      c := step(c, hrp[i.toNat()] >> 5);
+    while (i < n32) {
+      c := step(c, h[i.toNat()] >> 5);
       i +%= 1;
     };
     c := step(c, 0);
     i := 0;
-    while (i < hn) {
-      c := step(c, hrp[i.toNat()] & 31);
+    while (i < n32) {
+      c := step(c, h[i.toNat()] & 31);
       i +%= 1;
     };
     c;

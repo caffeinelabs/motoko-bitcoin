@@ -82,22 +82,15 @@ module {
     let n = hn + 2 + (programSize * 8 + 4) / 5;
     assert hn > 0 and n + 6 <= 90;
     let out = VarArray.repeat<Nat8>(0x31, n + 6); // '1'
-    var c : Nat32 = 1;
     let hn32 = hn.toNat32();
     var i : Nat32 = 0;
     while (i < hn32) {
       let b = h[i.toNat()];
       assert b >= 0x21 and b <= 0x7e and not (b >= 0x41 and b <= 0x5a);
       out[i.toNat()] := b;
-      c := step(c, b >> 5);
       i +%= 1;
     };
-    c := step(c, 0);
-    i := 0;
-    while (i < hn32) {
-      c := step(c, h[i.toNat()] & 31);
-      i +%= 1;
-    };
+    var c = hrpState(h);
     c := step(c, version);
     out[hn + 1] := charset[version.toNat()];
     var o = (hn + 2).toNat32();
@@ -191,22 +184,15 @@ module {
       return #err("Bad separator position: " # sep.toNat().toText());
     };
     // The hrp in lowercase, and the checksum over its expansion.
-    let hrp = VarArray.repeat<Nat8>(0, sep.toNat());
-    var c : Nat32 = 1;
+    let hrpBytes = VarArray.repeat<Nat8>(0, sep.toNat());
     i := 0;
     while (i < sep) {
       let b = s[i.toNat()];
-      let l = if (b >= 0x41 and b <= 0x5a) b + 0x20 else b;
-      hrp[i.toNat()] := l;
-      c := step(c, l >> 5);
+      hrpBytes[i.toNat()] := if (b >= 0x41 and b <= 0x5a) b + 0x20 else b;
       i +%= 1;
     };
-    c := step(c, 0);
-    i := 0;
-    while (i < sep) {
-      c := step(c, hrp[i.toNat()] & 31);
-      i +%= 1;
-    };
+    let hrp = hrpBytes.toBlob();
+    var c = hrpState(hrp);
     // The values: the version, then the program's groups of five bits,
     // taken eight at a time (the low `bits` of `acc` are left over), then
     // the checksum. The last invalid character is the error.
@@ -275,7 +261,8 @@ module {
       return #err("Encoding does not match witness version.");
     };
 
-    #ok(arrayToText(hrp), { version; program = convertedData.toArray() });
+    let ?hrpText = hrp.decodeUtf8() else Runtime.trap("unreachable");
+    #ok(hrpText, { version; program = convertedData.toArray() });
   };
 
   // prettier-ignore
@@ -309,6 +296,31 @@ module {
     if (c0 & 8 != 0) r ^= 0x3d4233dd;
     if (c0 & 16 != 0) r ^= 0x2a1462b3;
     r;
+  };
+
+  // The polymod state after the expanded hrp `h` (BIP173's
+  // `bech32_hrp_expand`), as in `Bech32`. "bc", "tb" and "bcrt" are
+  // constants.
+  func hrpState(h : Blob) : Nat32 {
+    let n = h.size();
+    if (n == 2) {
+      if (h[0] == 0x62 and h[1] == 0x63) return 0x2318043; // bc
+      if (h[0] == 0x74 and h[1] == 0x62) return 0x2318282; // tb
+    } else if (n == 4 and h == ("bcrt" : Blob)) return 0x1775e10d;
+    var c : Nat32 = 1;
+    let n32 = n.toNat32();
+    var i : Nat32 = 0;
+    while (i < n32) {
+      c := step(c, h[i.toNat()] >> 5);
+      i +%= 1;
+    };
+    c := step(c, 0);
+    i := 0;
+    while (i < n32) {
+      c := step(c, h[i.toNat()] & 31);
+      i +%= 1;
+    };
+    c;
   };
 
   func arrayToText(arr : [var Nat8]) : Text {
