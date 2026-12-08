@@ -171,23 +171,23 @@ module {
     var separatorIndex : Nat = 0;
     var lowercase : Bool = false;
     var uppercase : Bool = false;
-    let inputData : [Nat8] = input.encodeUtf8().toArray();
+    let inputData : Blob = input.encodeUtf8();
+    let n = inputData.size();
 
-    for (i in Nat.range(0, inputData.size())) {
+    var i = 0;
+    while (i < n) {
       let c : Nat8 = inputData[i];
-
-      if (c == CHAR_1) {
-        separatorIndex := i;
-      } else if (isLowercase(c)) {
-        lowercase := true;
-      } else if (isUppercase(c)) {
-        uppercase := true;
-      };
-
-      if (not isInRange(c)) {
+      if (c < CHARS_LOWLIMIT or c > CHARS_HIGHLIMIT) {
         return #err("Found unexpected character: " # c.toText());
       };
-
+      if (c == CHAR_1) {
+        separatorIndex := i;
+      } else if (c >= CHAR_a and c <= CHAR_z) {
+        lowercase := true;
+      } else if (c >= CHAR_A and c <= CHAR_Z) {
+        uppercase := true;
+      };
+      i += 1;
     };
 
     if (lowercase and uppercase) {
@@ -195,25 +195,28 @@ module {
     };
 
     // Ensure length is within bounds.
-    if (
-      input.size() > 90 or separatorIndex == 0 or
-      separatorIndex + 7 > input.size()
-    ) {
+    if (n > 90 or separatorIndex == 0 or separatorIndex + 7 > n) {
       return #err("Bad separator position: " # (separatorIndex.toText()));
     };
 
     // Extract HRP
-    let hrp = inputData.sliceToArray(0, separatorIndex).map(toLower);
+    let hrp = Array.tabulate<Nat8>(separatorIndex, func(j) = toLower(inputData[j]));
 
-    // Extract value data
+    // The values, with the checksum over them; the last six, the checksum
+    // itself, are not part of the output.
+    let m : Nat = n - separatorIndex - 1;
+    let output = VarArray.repeat<Nat8>(0, m - 6 : Nat);
     var error : ?Nat8 = null;
-    let values = inputData.sliceToArray(separatorIndex + 1, inputData.size()).map(
-      func(c) {
-        let mappedVal : Nat8 = reverseCharset[c.toNat()];
-        if (mappedVal == 255) error := ?c;
-        mappedVal;
-      }
-    );
+    var check = polymod(hrp, []);
+    i := 0;
+    while (i < m) {
+      let c = inputData[separatorIndex + 1 + i];
+      let value = reverseCharset[c.toNat()];
+      if (value == 255) error := ?c;
+      check := step(check, value);
+      if (i + 6 < m) output[i] := value;
+      i += 1;
+    };
 
     // Return parsing error
     switch (error) {
@@ -221,21 +224,17 @@ module {
       case null {};
     };
 
-    return switch (
-      verifyChecksum(hrp, values),
-      hrp.toBlob().decodeUtf8(),
-    ) {
-      case (#err(msg), _) {
-        #err(msg);
-      };
-      case (#ok(encodingType), ?hrp) {
-        // Strip the 6 checksum values from the end of the data.
-        let output = values.sliceToArray(0, -6);
-        #ok(encodingType, hrp, output);
-      };
-      case _ {
-        #err("Failed to decode HRP.");
-      };
+    let encodingType : Encoding = if (check == encodingConstant(#BECH32)) {
+      #BECH32;
+    } else if (check == encodingConstant(#BECH32M)) {
+      #BECH32M;
+    } else {
+      return #err("Checksum verification failed.");
+    };
+
+    switch (hrp.toBlob().decodeUtf8()) {
+      case (?hrpText) #ok(encodingType, hrpText, output.toArray());
+      case null #err("Failed to decode HRP.");
     };
   };
 
@@ -248,20 +247,6 @@ module {
       case (#BECH32M) {
         0x2bc830a3;
       };
-    };
-  };
-
-  // Verify the checksum for the given bech32 data.
-  func verifyChecksum(hrp : [Nat8], values : [Nat8]) : Result<Encoding, Text> {
-
-    let check : Nat32 = polymod(hrp, values);
-
-    if (check == encodingConstant(#BECH32)) {
-      #ok(#BECH32);
-    } else if (check == encodingConstant(#BECH32M)) {
-      #ok(#BECH32M);
-    } else {
-      #err("Checksum verification failed.");
     };
   };
 
@@ -314,14 +299,4 @@ module {
     };
   };
 
-  // Returns true if given code corresponds to a lowercase character.
-  func isLowercase(c : Nat8) : Bool { (c >= CHAR_a and c <= CHAR_z) };
-
-  // Returns true if given code corresponds to an uppercase character.
-  func isUppercase(c : Nat8) : Bool { (c >= CHAR_A and c <= CHAR_Z) };
-
-  // Check if given code is within range of human-readable characters.
-  func isInRange(c : Nat8) : Bool {
-    (c >= CHARS_LOWLIMIT and c <= CHARS_HIGHLIMIT);
-  };
 };
