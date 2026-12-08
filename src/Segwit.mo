@@ -71,10 +71,18 @@ module {
       return #err("Program size does not match witness version.");
     };
 
-    let converted = switch (convertBits(program, 0, 8, 5, true)) {
-      case (#err(msg)) return #err(msg);
-      case (#ok(c)) c;
-    };
+    // The version, then the program in groups of five bits, the last one
+    // padded with zeros. Group k starts at bit 5k, in byte 5k / 8.
+    let values = Array.tabulate<Nat8>(
+      1 + (programSize * 8 + 4) / 5,
+      func(k) {
+        if (k == 0) return version;
+        let bit = 5 * (k.toNat32() - 1);
+        let i = (bit >> 3).toNat();
+        let next : Nat32 = if (i + 1 < programSize) program[i + 1].toNat16().toNat32() else 0;
+        (((program[i].toNat16().toNat32() << 8) | next) >> (11 - (bit & 7)) & 31).toNat16().toNat8();
+      },
+    );
 
     let encoding : Bech32.Encoding = if (version > 0) {
       #BECH32M;
@@ -83,7 +91,7 @@ module {
     };
 
     // The checks above are those of `decode`, so the address is valid.
-    #ok(Bech32.encode(hrp, [[version] : [Nat8], converted].flatten(), encoding));
+    #ok(Bech32.encode(hrp, values, encoding));
   };
 
   /// Decodes a SegWit address into `(hrp, witnessProgram)`.
