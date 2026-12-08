@@ -62,6 +62,7 @@ module {
   /// Returns `null` when:
   /// - `bip32Key` is not valid Base58Check (alphabet error or checksum
   ///   mismatch).
+  /// - The Base58Check payload is shorter than 78 bytes.
   /// - The version prefix is not `0x0488B21E` (mainnet `xpub`).
   /// - At depth 0 (master key) the parent fingerprint is non-zero, the
   ///   index is non-zero, or a non-`null` `_parentPubKey` is provided.
@@ -69,10 +70,6 @@ module {
   ///   `_parentPubKey` data or fingerprint, or `_parentPubKey` is `null`.
   /// - The compressed key prefix byte is not `0x02` or `0x03`.
   /// - The 33-byte key does not decode to a point on the secp256k1 curve.
-  ///
-  /// Traps if the Base58Check payload is shorter than 78 bytes (out-of-bounds
-  /// access on the fixed-offset reads of version, depth, fingerprint, index,
-  /// chaincode, and key).
   // Parse a Bip32 serialized key. If _parentPubKey is #publicKeyData, will
   // verify the fingerprint within the parsed key. If _parentPubKey is
   // non-empty #fingerprint, will verify the fingerprint against those values.
@@ -81,6 +78,7 @@ module {
   public func parse(bip32Key : Text, _parentPubKey : ?ParentPublicKey) : ?ExtendedPublicKey {
     switch (Base58Check.decode(bip32Key)) {
       case (?b58Decoded) {
+        if (b58Decoded.size() < 78) return null;
         let version : Nat32 = Common.readBE32(b58Decoded, 0);
         if (version != publicPrefix) {
           return null;
