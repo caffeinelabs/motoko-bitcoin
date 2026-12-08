@@ -70,7 +70,7 @@ module {
     3, 16, 11, 28, 12, 14,  6,  4,  2, 255, 255, 255, 255, 255
   ];
 
-  func arrayToText(arr : [Nat8]) : Text {
+  func arrayToText(arr : [var Nat8]) : Text {
     switch (arr.toBlob().decodeUtf8()) {
       case (?t) t;
       case null Runtime.trap("unreachable");
@@ -106,20 +106,36 @@ module {
       assert (c <= '~' and c >= '!' and not (c <= 'Z' and c >= 'A'));
     };
 
-    // Calculate checksum
-    let encodedHrp : [Nat8] = hrp.encodeUtf8().toArray();
-    let checksum : [Nat8] = createChecksum(encodedHrp, values, encoding);
-
     // hrp | '1' | values | checksum.
-    let output : [Nat8] = [
-      encodedHrp,
-      [0x31] : [Nat8],
-      values.map(func x = charset[x.toNat()]),
-      checksum.map(func x = charset[x.toNat()]),
-    ].flatten();
-
-    assert output.size() <= 90;
-
+    let h : [Nat8] = hrp.encodeUtf8().toArray();
+    let hn = h.size();
+    let n = values.size();
+    assert hn + 1 + n + 6 <= 90;
+    let output = VarArray.repeat<Nat8>(0x31, hn + 1 + n + 6); // '1'
+    var i = 0;
+    while (i < hn) {
+      output[i] := h[i];
+      i += 1;
+    };
+    i := 0;
+    while (i < n) {
+      output[hn + 1 + i] := charset[values[i].toNat()];
+      i += 1;
+    };
+    // Six zero values, then the constant; the checksum is the 30 bits left,
+    // from the top.
+    var c = polymod(h, values);
+    i := 0;
+    while (i < 6) {
+      c := step(c, 0);
+      i += 1;
+    };
+    c ^= encodingConstant(encoding);
+    i := 0;
+    while (i < 6) {
+      output[hn + 1 + n + i] := charset[((c >> Nat32.fromNat(25 - 5 * i)) & 31).toNat()];
+      i += 1;
+    };
     arrayToText(output);
   };
 
@@ -223,23 +239,6 @@ module {
     };
   };
 
-  // Expand HRP for checksum computations by grouping together the first 3 bits
-  // of all characters, then a zero, then the last 5 bits of all characters.
-  // [a, b] => [a[:3], b[:3]] + [0] + [a[3:], b[3:]].
-  func expandHrp(hrp : [Nat8]) : [Nat8] {
-    let hrpSize = hrp.size();
-    let outputSize = hrpSize * 2 + 1;
-    let output = VarArray.repeat<Nat8>(0, outputSize);
-
-    for (i in hrp.keys()) {
-      let currHrp = hrp[i];
-      output[i] := currHrp >> 5;
-      output[i + hrpSize + 1] := currHrp & 0x1f;
-    };
-
-    output.toArray();
-  };
-
   // Constant value associated to the given encoding.
   func encodingConstant(encoding : Encoding) : Nat32 {
     switch (encoding) {
@@ -252,35 +251,10 @@ module {
     };
   };
 
-  // Compute the checksum values for given hrp and data.
-  func createChecksum(hrp : [Nat8], data : [Nat8], encoding : Encoding) : [Nat8] {
-    let expandedHrp : [Nat8] = expandHrp(hrp);
-
-    // Merge expandedHrp and data arrays and append 6 zeroes to get
-    // [expandedHrp..., data..., 0, 0, 0, 0, 0, 0].
-    let polyModValues : [Nat8] = [
-      expandedHrp,
-      data,
-      [0, 0, 0, 0, 0, 0] : [Nat8],
-    ].flatten();
-
-    let mod : Nat32 = polymod(polyModValues) ^ encodingConstant(encoding);
-
-    // Convert the 5-bit groups in mod to checksum data.
-    Array.tabulate<Nat8>(
-      6,
-      func(i) {
-        ((mod >> (5 * (5 - Nat32.fromIntWrap(i)))) & 31).toNat16().toNat8();
-      },
-    );
-  };
-
   // Verify the checksum for the given bech32 data.
   func verifyChecksum(hrp : [Nat8], values : [Nat8]) : Result<Encoding, Text> {
 
-    let expandedHrp : [Nat8] = expandHrp(hrp);
-
-    let check : Nat32 = polymod(expandedHrp.concat(values));
+    let check : Nat32 = polymod(hrp, values);
 
     if (check == encodingConstant(#BECH32)) {
       #ok(#BECH32);
@@ -291,22 +265,41 @@ module {
     };
   };
 
-  // Compute 6 5-bit values that make the checksum zero. Input values are
-  // coefficients of a polynomial over GF(32) with an implicit 1 in front.
-  // Returns the values packed inside a Nat32.
-  func polymod(values : [Nat8]) : Nat32 {
+  // One step of BIP173's polymod: multiply state `c` by x and add `value`,
+  // over GF(32) modulo the generator.
+  func step(c : Nat32, value : Nat8) : Nat32 {
+    let c0 = c >> 25;
+    var r = ((c & 0x1ffffff) << 5) ^ value.toNat16().toNat32();
+    if (c0 & 1 != 0) r ^= 0x3b6a57b2;
+    if (c0 & 2 != 0) r ^= 0x26508e6d;
+    if (c0 & 4 != 0) r ^= 0x1ea119fa;
+    if (c0 & 8 != 0) r ^= 0x3d4233dd;
+    if (c0 & 16 != 0) r ^= 0x2a1462b3;
+    r;
+  };
+
+  // The polymod state after the expanded hrp (BIP173's `bech32_hrp_expand`:
+  // the high three bits of each character, a zero, then the low five bits
+  // of each), then `values`.
+  func polymod(hrp : [Nat8], values : [Nat8]) : Nat32 {
     var c : Nat32 = 1;
-
-    for (value in values.values()) {
-      let c0 : Nat8 = (c >> 25).toNat16().toNat8();
-      c := ((c & 0x1ffffff) << 5) ^ value.toNat16().toNat32();
-
-      // Conditionally add in coefficients of the generator polynomial.
-      if (c0 & 1 > 0) c ^= 0x3b6a57b2;
-      if (c0 & 2 > 0) c ^= 0x26508e6d;
-      if (c0 & 4 > 0) c ^= 0x1ea119fa;
-      if (c0 & 8 > 0) c ^= 0x3d4233dd;
-      if (c0 & 16 > 0) c ^= 0x2a1462b3;
+    let hn = hrp.size();
+    var i = 0;
+    while (i < hn) {
+      c := step(c, hrp[i] >> 5);
+      i += 1;
+    };
+    c := step(c, 0);
+    i := 0;
+    while (i < hn) {
+      c := step(c, hrp[i] & 31);
+      i += 1;
+    };
+    i := 0;
+    let n = values.size();
+    while (i < n) {
+      c := step(c, values[i]);
+      i += 1;
     };
     c;
   };
