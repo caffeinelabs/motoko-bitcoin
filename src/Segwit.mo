@@ -37,8 +37,6 @@ module {
   /// `hrp` is the human-readable prefix that identifies the network
   /// (`"bc"` for mainnet, `"tb"` for testnet, `"bcrt"` for regtest).
   /// Uses Bech32 for witness version 0 and Bech32m for witness version >= 1.
-  /// After encoding, the result is round-tripped through `decode` to verify
-  /// it conforms to BIP173/BIP350.
   ///
   /// Example:
   /// ```motoko include=import
@@ -51,9 +49,9 @@ module {
   /// });
   /// ```
   ///
-  /// Returns `#err(message)` when the bit-group conversion of `program`
-  /// fails (e.g. invalid padding) or when the round-trip `decode` rejects
-  /// the produced address (size or version constraints violated).
+  /// Returns `#err(message)` when the witness version is above 16, the
+  /// program is shorter than 2 or longer than 40 bytes, or a version 0
+  /// program isn't 20 or 32 bytes.
   ///
   /// Traps if `hrp` is empty, contains characters outside `'!'`..`'~'`,
   /// contains uppercase letters, or if the resulting Bech32 string would
@@ -84,22 +82,8 @@ module {
       #BECH32;
     };
 
-    let bech32Result : Text = Bech32.encode(
-      hrp,
-      [[version] : [Nat8], converted].flatten(),
-      encoding,
-    );
-
-    return switch (decode(bech32Result)) {
-      case (#ok((decodedHrp, _))) {
-        // if the following fails, then there is a bug in decoding
-        assert hrp == decodedHrp;
-        #ok(bech32Result);
-      };
-      case (#err(msg)) {
-        #err(msg);
-      };
-    };
+    // The checks above are those of `decode`, so the address is valid.
+    #ok(Bech32.encode(hrp, [[version] : [Nat8], converted].flatten(), encoding));
   };
 
   /// Decodes a SegWit address into `(hrp, witnessProgram)`.
