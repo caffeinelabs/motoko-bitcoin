@@ -165,46 +165,93 @@ module {
   /// - `"Encoding does not match witness version."` — v0 with Bech32m
   ///   or v1+ with Bech32,
   /// - any error from the bit-group conversion (e.g. invalid padding).
-  // Convert a segwit address into a human-readable part (HRP) and a Witness Program.
-  // Decodes using Bech32.
   public func decode(address : Text) : Result<(Text, WitnessProgram), Text> {
-    let (encoding, decodedHrp, data) = switch (Bech32.decode(address)) {
-      case (#ok res) {
-        res;
+    // `Bech32.decode` and the regrouping of the values after the version
+    // into bytes, in one pass over the address. The errors and their order
+    // are those of `Bech32.decode`, then of the checks below.
+    let s = address.encodeUtf8();
+    let n = s.size();
+    let n32 = n.toNat32();
+    var sep : Nat32 = 0;
+    var lowercase = false;
+    var uppercase = false;
+    var i : Nat32 = 0;
+    while (i < n32) {
+      let c = s[i.toNat()];
+      if (c < 0x21 or c > 0x7e) {
+        return #err("Found unexpected character: " # c.toText());
       };
-      case (#err msg) {
-        return #err(msg);
+      if (c == 0x31) sep := i else if (c >= 0x61 and c <= 0x7a) lowercase := true else if (c >= 0x41 and c <= 0x5a) uppercase := true;
+      i +%= 1;
+    };
+    if (lowercase and uppercase) {
+      return #err("Inconsistent character casing in HRP.");
+    };
+    if (n > 90 or sep == 0 or sep +% 7 > n32) {
+      return #err("Bad separator position: " # sep.toNat().toText());
+    };
+    // The hrp in lowercase, and the checksum over its expansion.
+    let hrp = VarArray.repeat<Nat8>(0, sep.toNat());
+    var c : Nat32 = 1;
+    i := 0;
+    while (i < sep) {
+      let b = s[i.toNat()];
+      let l = if (b >= 0x41 and b <= 0x5a) b + 0x20 else b;
+      hrp[i.toNat()] := l;
+      c := step(c, l >> 5);
+      i +%= 1;
+    };
+    c := step(c, 0);
+    i := 0;
+    while (i < sep) {
+      c := step(c, hrp[i.toNat()] & 31);
+      i +%= 1;
+    };
+    // The values: the version, then the program's groups of five bits,
+    // taken eight at a time (the low `bits` of `acc` are left over), then
+    // the checksum. The last invalid character is the error.
+    let m = n32 -% sep -% 7; // the values before the checksum
+    let convertedData = VarArray.repeat<Nat8>(0, if (m == 0) 0 else ((m -% 1) *% 5 / 8).toNat());
+    var error : ?Nat8 = null;
+    var version : Nat8 = 0;
+    var acc : Nat32 = 0;
+    var bits : Nat32 = 0;
+    var o : Nat32 = 0;
+    let first = sep +% 1;
+    let checksumStart = n32 -% 6;
+    i := first;
+    while (i < n32) {
+      let ch = s[i.toNat()];
+      let v = reverseCharset[ch.toNat()];
+      if (v == 255) error := ?ch;
+      c := step(c, v);
+      if (i == first) version := v else if (i < checksumStart) {
+        acc := (acc << 5) | (v & 31).toNat16().toNat32();
+        bits +%= 5;
+        if (bits >= 8) {
+          bits -%= 8;
+          convertedData[o.toNat()] := ((acc >> bits) & 0xff).toNat16().toNat8();
+          o +%= 1;
+        };
       };
+      i +%= 1;
+    };
+    switch (error) {
+      case (?ch) return #err("Invalid character found: " # ch.toText());
+      case null {};
+    };
+    let encoding : Bech32.Encoding = if (c == 1) #BECH32 else if (c == 0x2bc830a3) #BECH32M else {
+      return #err("Checksum verification failed.");
     };
 
-    if (data.size() == 0 or data.size() > 65) {
+    if (m == 0 or m > 65) {
       return #err("Invalid data length.");
     };
-
-    let version : Nat8 = data[0];
 
     if (version > 16) {
       return #err("Invalid witness version.");
     };
 
-    // The groups after the version, eight bits at a time; the bits left
-    // over, at most four, must be zero.
-    let dn = data.size().toNat32();
-    let convertedData = VarArray.repeat<Nat8>(0, (data.size() - 1 : Nat) * 5 / 8);
-    var acc : Nat32 = 0;
-    var bits : Nat32 = 0;
-    var o : Nat32 = 0;
-    var k : Nat32 = 1;
-    while (k < dn) {
-      acc := (acc << 5) | data[k.toNat()].toNat16().toNat32();
-      bits +%= 5;
-      if (bits >= 8) {
-        bits -%= 8;
-        convertedData[o.toNat()] := ((acc >> bits) & 0xff).toNat16().toNat8();
-        o +%= 1;
-      };
-      k +%= 1;
-    };
     if (bits >= 5 or (acc << (8 -% bits)) & 0xff != 0) {
       return #err("Invalid Padding");
     };
@@ -228,7 +275,7 @@ module {
       return #err("Encoding does not match witness version.");
     };
 
-    #ok(decodedHrp, { version; program = convertedData.toArray() });
+    #ok(arrayToText(hrp), { version; program = convertedData.toArray() });
   };
 
   // prettier-ignore
@@ -236,6 +283,20 @@ module {
     0x71, 0x70, 0x7a, 0x72, 0x79, 0x39, 0x78, 0x38, 0x67, 0x66, 0x32, 0x74, 0x76, 0x64, 0x77,
     0x30, 0x73, 0x33, 0x6a, 0x6e, 0x35, 0x34, 0x6b, 0x68, 0x63, 0x65, 0x36, 0x6d, 0x75, 0x61,
     0x37, 0x6c
+  ];
+
+  // The charset's value of each ASCII character, either case; 255 if it
+  // isn't in the charset.
+  // prettier-ignore
+  let reverseCharset : [Nat8] = [
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 15, 255, 10, 17, 21, 20, 26, 30,  7,  5, 255, 255, 255, 255,
+    255, 255, 255, 29, 255, 24, 13, 25,  9,  8, 23, 255, 18, 22, 31, 27, 19,
+    255, 1,  0,  3, 16, 11, 28, 12, 14,  6,  4,  2, 255, 255, 255, 255, 255,
+    255, 29, 255, 24, 13, 25,  9,  8, 23, 255, 18, 22, 31, 27, 19, 255, 1,  0,
+    3, 16, 11, 28, 12, 14,  6,  4,  2, 255, 255, 255, 255, 255
   ];
 
   // One step of BIP173's polymod, as in `Bech32`.
