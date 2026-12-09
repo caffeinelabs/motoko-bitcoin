@@ -11,6 +11,8 @@ import Sha256 "mo:sha2/Sha256";
 import Common "../Common";
 import Fp "../ec/Fp";
 import Jacobi "../ec/Jacobi";
+import Der "Der";
+import Publickey "Publickey";
 import Types "Types";
 
 module {
@@ -42,6 +44,23 @@ module {
     publicKey : PublicKey,
     message : [Nat8],
   ) : Bool {
+    verifyHash(signature, publicKey, Sha256.fromArray(#sha256, message).toArray());
+  };
+
+  /// Verifies an ECDSA signature of the 32-byte digest `hash`, as `verify`
+  /// does for its SHA-256 hash of the message, but without hashing:
+  /// e = int(hash) mod n. Bitcoin signs its 32-byte signature hash this way.
+  ///
+  /// Never traps. Returns `false` when `hash` isn't 32 bytes, as well as in
+  /// the cases of `verify`. Like `verify`, it accepts a high `s`: Bitcoin
+  /// Core normalizes `s` before verifying, and its LOW_S rule is a script
+  /// flag, not part of the signature check.
+  public func verifyHash(
+    signature : Signature,
+    publicKey : PublicKey,
+    hash : [Nat8],
+  ) : Bool {
+    if (hash.size() != 32) return false;
 
     let (x, y, curve) = (
       publicKey.coords.x,
@@ -57,7 +76,7 @@ module {
     };
 
     let (r, s) : (Fp.Fp, Fp.Fp) = (Fp.Fp(signature.r, curve.r), Fp.Fp(signature.s, curve.r));
-    let h : Fp.Fp = Fp.Fp(Common.readBE256(Sha256.fromArray(#sha256, message).toArray(), 0), curve.r);
+    let h : Fp.Fp = Fp.Fp(Common.readBE256(hash, 0), curve.r);
 
     let sInverse : Fp.Fp = s.inverse();
     let a : Fp.Fp = h.mul(sInverse);
@@ -90,5 +109,26 @@ module {
     };
     let rPlusN = signature.r + curve.r;
     rPlusN < curve.p and x2.isEqual(curve.Fp(rPlusN).mul(zz));
+  };
+
+  /// Verifies a Bitcoin ECDSA signature exactly as Bitcoin Core's
+  /// `CPubKey::Verify(hash, signature)` does, in one call: `publicKey` is
+  /// decoded with `Publickey.decodeBitcoin`, `signature` (DER, without the
+  /// sighash type byte) with `Der.decodeSignatureLax`, and the signature is
+  /// verified with `verifyHash` against `hash`, the 32-byte signature hash.
+  /// The ECDSA counterpart of `Schnorr.verifyBytes`.
+  ///
+  /// Never traps. Returns `false` when the key or signature doesn't decode,
+  /// `hash` isn't 32 bytes, or the signature doesn't verify. A high `s` is
+  /// accepted, as in Core: enforcing LOW_S is up to the script interpreter.
+  public func verifyBitcoin(
+    signature : Types.DerSignature,
+    publicKey : [Nat8],
+    hash : [Nat8],
+  ) : Bool {
+    switch (Publickey.decodeBitcoin(publicKey), Der.decodeSignatureLax(signature)) {
+      case (#ok(key), #ok(sig)) verifyHash(sig, key, hash);
+      case _ false;
+    };
   };
 };

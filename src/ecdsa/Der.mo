@@ -259,4 +259,92 @@ module {
 
     return #ok({ r = r; s = s });
   };
+
+  /// Decodes a DER signature the way Bitcoin Core's
+  /// `ecdsa_signature_parse_der_lax` (pubkey.cpp) does, byte for byte. This
+  /// is the parsing behind `CPubKey::Verify`, which consensus applies to
+  /// scripts without BIP66's DERSIG rule.
+  ///
+  /// Unlike `decodeSignature`, it accepts long-form lengths, excess zero
+  /// padding, negative integers and bytes after the second integer; the
+  /// SEQUENCE length is skipped, not checked.
+  ///
+  /// Never traps. Returns `#err(message)` exactly where Core's parser fails:
+  /// - `"Missing SEQUENCE tag."` — no `0x30` first, or nothing after it,
+  /// - `"Invalid SEQUENCE length."` — a long-form length runs past the end,
+  /// - `"Missing r INTEGER."`/`"Missing s INTEGER."` — no `0x02` tag, no
+  ///   length after it, a long-form length that runs past the end or needs
+  ///   4 bytes or more, or a value that runs past the end.
+  ///
+  /// Where Core's parser succeeds but `r` or `s` doesn't fit (more than 32
+  /// bytes after its leading zeros, or at least the curve order of
+  /// secp256k1), returns `#ok({ r = 0; s = 0 })`, as libsecp256k1 does: such
+  /// a signature never verifies, and its `s` counts as low.
+  public func decodeSignatureLax(signature : DerSignature) : Result<Signature, Text> {
+    let len = signature.size();
+    var pos = 0;
+    if (pos == len or signature[pos] != 0x30) return #err("Missing SEQUENCE tag.");
+    pos += 1;
+    if (pos == len) return #err("Missing SEQUENCE tag.");
+    var lenByte = signature[pos].toNat();
+    pos += 1;
+    if (lenByte >= 0x80) {
+      lenByte := lenByte - 0x80 : Nat;
+      if (pos + lenByte > len) return #err("Invalid SEQUENCE length.");
+      pos += lenByte;
+    };
+    let ?(rPos, rLen) = laxInteger(signature, pos) else return #err("Missing r INTEGER.");
+    let ?(sPos, sLen) = laxInteger(signature, rPos + rLen) else return #err("Missing s INTEGER.");
+    let n = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141;
+    switch (laxValue(signature, rPos, rLen), laxValue(signature, sPos, sLen)) {
+      case (?r, ?s) if (r < n and s < n) return #ok({ r; s });
+      case _ {};
+    };
+    #ok({ r = 0; s = 0 });
+  };
+
+  // The tag and length of an INTEGER at `at`, as Core's lax parser reads
+  // them: (start of the value, its length), or null.
+  func laxInteger(signature : Blob, at : Nat) : ?(Nat, Nat) {
+    let len = signature.size();
+    var pos = at;
+    if (pos == len or signature[pos] != 0x02) return null;
+    pos += 1;
+    if (pos == len) return null;
+    var lenByte = signature[pos].toNat();
+    pos += 1;
+    var valueLen = lenByte;
+    if (lenByte >= 0x80) {
+      lenByte := lenByte - 0x80 : Nat;
+      if (pos + lenByte > len) return null;
+      while (lenByte > 0 and signature[pos] == 0) {
+        pos += 1;
+        lenByte := lenByte - 1 : Nat;
+      };
+      if (lenByte >= 4) return null;
+      valueLen := 0;
+      while (lenByte > 0) {
+        valueLen := valueLen * 256 + signature[pos].toNat();
+        pos += 1;
+        lenByte := lenByte - 1 : Nat;
+      };
+    };
+    if (pos + valueLen > len) return null;
+    ?(pos, valueLen);
+  };
+
+  // The big-endian value of the `l` bytes at `at`, leading zeros skipped;
+  // null if more than 32 bytes remain.
+  func laxValue(signature : Blob, at : Nat, l : Nat) : ?Nat {
+    var pos = at;
+    let end = at + l;
+    while (pos < end and signature[pos] == 0) pos += 1;
+    if (pos + 32 < end) return null;
+    var value = 0;
+    while (pos < end) {
+      value := value * 256 + signature[pos].toNat();
+      pos += 1;
+    };
+    ?value;
+  };
 };
