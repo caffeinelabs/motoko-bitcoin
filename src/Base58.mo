@@ -102,43 +102,23 @@ module {
   };
 
   /// Decodes a Base58-encoded string to a byte array, returning `null`
-  /// instead of trapping when `input` contains characters outside the
+  /// instead of trapping when the input contains a character outside the
   /// Base58 alphabet.
-  ///
-  /// Equivalent to checking `isBase58Alphabet(input)` first and then
-  /// calling `decode(input)`. Leading and trailing spaces are accepted (see
-  /// `decode` for the exact semantics).
-  ///
-  /// Example:
-  /// ```motoko include=import
-  /// let result = Base58.decodeOpt("1AGNa15ZQXAZUgFiqJ2i7Z2DPU2J6hW62i");
-  /// ```
-  ///
-  /// Returns `?bytes` on success and `null` if `input` is not valid in the
-  /// Base58 alphabet. Never traps.
-  public func decodeOpt(input : Text) : ?[Nat8] {
-    if (not isBase58Alphabet(input)) {
-      return null;
-    };
-    ?decode(input);
-  };
-
-  /// Decodes a Base58-encoded string to a byte array.
   ///
   /// Leading `'1'` characters in the input are preserved as leading zero bytes
   /// in the output. Leading and trailing spaces are ignored.
   ///
   /// Example:
   /// ```motoko include=import
-  /// let bytes = Base58.decode("1AGNa15ZQXAZUgFiqJ2i7Z2DPU2J6hW62i");
+  /// let result = Base58.decodeOpt("1AGNa15ZQXAZUgFiqJ2i7Z2DPU2J6hW62i");
   /// ```
   ///
-  /// Traps if `input_` contains any byte that is not a leading space, a
-  /// trailing space, or a character in the Base58 alphabet
+  /// Returns `null` if the input contains any byte that is not a leading
+  /// space, a trailing space, or a character in the Base58 alphabet
   /// (`123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz`). In
   /// particular, spaces embedded inside the payload, ASCII characters such
-  /// as `'0'`, `'O'`, `'I'`, `'l'`, and any non-ASCII byte all trap.
-  public func decode(input_ : Text) : [Nat8] {
+  /// as `'0'`, `'O'`, `'I'`, `'l'`, and any non-ASCII byte. Never traps.
+  public func decodeOpt(input_ : Text) : ?[Nat8] {
     let input : Blob = input_.encodeUtf8();
     let inputSize = input.size();
     var pos : Nat = 0;
@@ -179,12 +159,13 @@ module {
         let d2 = mapBase58[input[pos + 2].toNat()];
         let d3 = mapBase58[input[pos + 3].toNat()];
         let d4 = mapBase58[input[pos + 4].toNat()];
-        assert ((d0 | d1 | d2 | d3 | d4) < 64); // a digit is under 58, 255 isn't
+        // A digit is under 58, so only 255 sets 64 or more.
+        if ((d0 | d1 | d2 | d3 | d4) >= 64) return null;
         carry := (((d0 *% 58 +% d1) *% 58 +% d2) *% 58 +% d3) *% 58 +% d4;
         pos += 5;
       } else while (pos < next) {
         let d = mapBase58[input[pos].toNat()];
-        assert (d != 255);
+        if (d == 255) return null;
         carry := carry *% 58 +% d;
         pos += 1;
       };
@@ -215,7 +196,7 @@ module {
     };
     let total = if (length == 0) zeroes else zeroes + lead + 4 * (length - 1 : Nat);
     let first = size - length : Nat;
-    Array.tabulate<Nat8>(
+    ?Array.tabulate<Nat8>(
       total,
       func(i) {
         if (i < zeroes) return 0x00;
@@ -224,6 +205,23 @@ module {
         (limbs[first + (m >> 2).toNat()] >> ((3 - (m & 3)) << 3).toNat64() & 0xff).toNat8();
       },
     );
+  };
+
+  /// Decodes a Base58-encoded string to a byte array.
+  ///
+  /// Like `decodeOpt`, but traps where `decodeOpt` returns `null`, that is if
+  /// the input contains a character outside the Base58 alphabet. For input a
+  /// user supplies, use `decodeOpt`.
+  ///
+  /// Example:
+  /// ```motoko include=import
+  /// let bytes = Base58.decode("1AGNa15ZQXAZUgFiqJ2i7Z2DPU2J6hW62i");
+  /// ```
+  public func decode(input : Text) : [Nat8] {
+    switch (decodeOpt(input)) {
+      case (?bytes) bytes;
+      case null Runtime.trap("Base58.decode: character outside the Base58 alphabet");
+    };
   };
 
   /// Encodes a byte array as a Base58 string.

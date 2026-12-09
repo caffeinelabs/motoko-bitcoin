@@ -105,10 +105,10 @@ runTest({
   vectors = makeScriptTestCases;
 });
 
-// `P2pkh.decodeAddress` performs an `isBase58Alphabet` pre-check on the
-// input before delegating to `Base58Check.decode`, so an address that
-// contains a character outside the Base58 alphabet (e.g. `0`, `O`, `I`,
-// `l`) is rejected with `#err("Could not base58 decode address.")`.
+// `Base58Check.decode` returns `null` for an address that contains a
+// character outside the Base58 alphabet (e.g. `0`, `O`, `I`, `l`), so
+// `P2pkh.decodeAddress` rejects it with
+// `#err("Could not base58 decode address.")`.
 type InvalidAlphabetTestCase = {
   address : Text;
 };

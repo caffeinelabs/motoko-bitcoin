@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Speed up `Base58.encode()` (21–57% fewer instructions for 10- to 128-byte
   inputs) and `Base58.decode()` (15–49%), and with them Base58Check, with up to
   43% less heap.
+- `Base58.decodeOpt()` decodes in one pass instead of checking the alphabet
+  first; `Base58.decode()` now wraps it.
+
+### Fixed
+
+- `Base58Check.decode()` returns `null` instead of trapping on a character
+  outside the Base58 alphabet. So does `Bip32.parse()`, which also returns
+  `null` instead of trapping when the Base58Check payload is shorter than 78
+  bytes.
 
 ## [0.3.1] - 2026-12-03
 

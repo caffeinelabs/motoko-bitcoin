@@ -6,7 +6,6 @@
 
 import { type Iter; type Result } "mo:core/Types";
 
-import Base58 "../Base58";
 import Base58Check "../Base58Check";
 import ByteUtils "../ByteUtils";
 import Common "../Common";
@@ -65,10 +64,6 @@ module {
   // Decode WIF private key to extract network, private key,
   // and compression flag.
   public func decode(key : WifPrivateKey) : Result<Types.BitcoinPrivateKey, Text> {
-
-    if (not Base58.isBase58Alphabet(key)) {
-      return #err("Could not base58 decode key.");
-    };
 
     let decoded : Iter<Nat8> = switch (Base58Check.decode(key)) {
       case (?b58decoded) {
