@@ -6,6 +6,7 @@
 
 import { type Result } "mo:core/Types";
 
+import Common "../Common";
 import Affine "../ec/Affine";
 import Curves "../ec/Curves";
 import Types "Types";
@@ -24,6 +25,12 @@ module {
   ///   `"Can't create public key from point at infinity."`,
   /// - the input is `#point` and the point is not on its curve —
   ///   `"Point not on curve."`.
+  ///
+  /// `#sec1` input goes through `Affine.fromBytes`, which reduces `x` and `y`
+  /// modulo p and so accepts coordinates of p or more, and doesn't accept
+  /// Bitcoin's hybrid keys (prefix `0x06`/`0x07`). For a secp256k1 key from a
+  /// Bitcoin script, use `decodeBitcoin`, which parses exactly as Bitcoin
+  /// Core does.
   public func decode(pk : EncodedPublicKey) : Result<Types.PublicKey, Text> {
     switch (pk) {
       case (#point(point)) {
@@ -88,5 +95,52 @@ module {
   ) : Types.Sec1PublicKey {
     let point : Affine.Point = #point(pk.coords.x, pk.coords.y, pk.curve);
     (Affine.toBytes(point, compressed), pk.curve);
+  };
+
+  /// Decodes a secp256k1 public key exactly as Bitcoin Core's
+  /// `CPubKey::Verify` takes it: Core's size rule (`CPubKey::GetLen`), then
+  /// libsecp256k1's `secp256k1_ec_pubkey_parse`.
+  ///
+  /// Accepts 33 bytes with prefix `0x02`/`0x03` (compressed), and 65 bytes
+  /// with prefix `0x04` (uncompressed) or `0x06`/`0x07` (hybrid: `0x06` for
+  /// an even y, `0x07` for an odd one). Unlike `decode`, the coordinates
+  /// must be below p rather than reduced.
+  ///
+  /// Never traps. Returns `#err(message)` when:
+  /// - the prefix is none of the above — `"Invalid public key prefix."`,
+  /// - the size doesn't match the prefix — `"Invalid public key size."`,
+  /// - x or y is p or more — `"Coordinate is not a field element."`,
+  /// - a hybrid prefix doesn't match the parity of y —
+  ///   `"Hybrid prefix does not match y."`,
+  /// - the point is not on the curve — `"Point not on curve."`.
+  public func decodeBitcoin(bytes : [Nat8]) : Result<PublicKey, Text> {
+    let curve = Curves.secp256k1;
+    let size = bytes.size();
+    if (size == 0) return #err("Invalid public key size.");
+    let prefix = bytes[0];
+    let expected = if (prefix == 0x02 or prefix == 0x03) 33 else if (
+      prefix == 0x04 or prefix == 0x06 or prefix == 0x07
+    ) 65 else return #err("Invalid public key prefix.");
+    if (size != expected) return #err("Invalid public key size.");
+    let x = Common.readBE256(bytes, 1);
+    if (x >= curve.p) return #err("Coordinate is not a field element.");
+    let fx = curve.Fp(x);
+    // y^2 = x^3 + 7
+    let c = fx.sqr().mul(fx).add(curve.Fp(curve.b));
+    let y = if (size == 33) {
+      let root = c.sqrt();
+      if (not root.sqr().isEqual(c)) return #err("Point not on curve.");
+      if ((root.value % 2 == 1) == (prefix == 0x03)) root else root.neg();
+    } else {
+      let y = Common.readBE256(bytes, 33);
+      if (y >= curve.p) return #err("Coordinate is not a field element.");
+      if (prefix != 0x04 and (y % 2 == 1) != (prefix == 0x07)) {
+        return #err("Hybrid prefix does not match y.");
+      };
+      let fy = curve.Fp(y);
+      if (not fy.sqr().isEqual(c)) return #err("Point not on curve.");
+      fy;
+    };
+    #ok({ coords = { x = fx; y }; curve });
   };
 };

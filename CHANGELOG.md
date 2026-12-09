@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   signature verification for Taproot: `decodePublicKey()` (x-only keys),
   `decodeSignature()`, `verify()` and `verifyBytes()`. About 53M instructions
   per signature.
+- Add ECDSA verification exactly as Bitcoin Core's `CPubKey::Verify` does it,
+  for Bitcoin script interpreters: `Ecdsa.verifyBitcoin()` decodes the key
+  with the new `Publickey.decodeBitcoin()` (compressed, uncompressed and
+  hybrid keys, coordinates below p) and the signature with the new
+  `Der.decodeSignatureLax()` (Core's lax DER parser), then verifies with the
+  new `Ecdsa.verifyHash()`, which takes the 32-byte signature hash instead of
+  hashing a message. About 47M instructions per signature, plus 5M for a
+  compressed key. `Ecdsa.verify()` is now SHA-256 followed by
+  `verifyHash()`, with no change in behavior.
 
 ## [0.3.1] - 2026-12-03
 

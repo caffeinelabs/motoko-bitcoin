@@ -150,6 +150,20 @@ let decoded = Segwit.decode("BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4");
 
 ```
 
+ECDSA signature check as Bitcoin Core does it (`CPubKey::Verify`): a key in
+any encoding Core accepts, a DER signature parsed as laxly as Core does, and
+the 32-byte signature hash, not hashed again:
+
+```motoko
+import Ecdsa "mo:bitcoin/ecdsa/Ecdsa";
+
+let publicKey : [Nat8] = [/* 33 or 65 bytes */];
+let signature : Blob = "" /* DER, without the sighash type byte */;
+let sighash : [Nat8] = [/* 32 bytes */];
+let valid : Bool = Ecdsa.verifyBitcoin(signature, publicKey, sighash);
+
+```
+
 ## Testing
 
 Run all tests:
