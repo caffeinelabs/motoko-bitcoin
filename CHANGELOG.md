@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   43% less heap.
 - `Base58.decodeOpt()` decodes in one pass instead of checking the alphabet
   first; `Base58.decode()` now wraps it.
+- Speed up Bech32 and SegWit addresses: `Segwit.encode()` takes 89% fewer
+  instructions and `Segwit.decode()` 69% fewer, `Bech32.encode()` 71–78%
+  and `Bech32.decode()` 62–72%, with 70–92% less heap. `Segwit.encode()` no
+  longer decodes the address it produces to check it.
 
 ### Fixed
 
