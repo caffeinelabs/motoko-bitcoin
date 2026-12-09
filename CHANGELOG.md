@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add the `Schnorr` module (`mo:bitcoin/schnorr/Schnorr`), BIP340 Schnorr
+  signature verification for Taproot: `decodePublicKey()` (x-only keys),
+  `decodeSignature()`, `verify()` and `verifyBytes()`. About 53M instructions
+  per signature.
+
 ### Changed
 
 - Speed up `Base58.encode()` (21–57% fewer instructions for 10- to 128-byte

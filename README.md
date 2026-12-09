@@ -162,8 +162,8 @@ mops test
 
 Benchmark files are under the `bench/` directory and cover encoding
 (Base58/Base58Check/Bech32), hashing and HMAC, BIP32 derivation, EC arithmetic,
-ECDSA verification, and Bitcoin transaction building and sighash. They use the
-`bench-helper` mops package.
+ECDSA and BIP340 Schnorr verification, and Bitcoin transaction building and
+sighash. They use the `bench-helper` mops package.
 
 Run all benchmarks locally:
 
