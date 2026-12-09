@@ -22,6 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hashing a message. About 47M instructions per signature, plus 5M for a
   compressed key. `Ecdsa.verify()` is now SHA-256 followed by
   `verifyHash()`, with no change in behavior.
+- Add the `Sighash` module (`mo:bitcoin/bitcoin/Sighash`), signature hashes
+  of every hash type as Bitcoin Core computes them: `Sighash.Cache` computes
+  legacy (`legacy()`, with the SIGHASH_SINGLE bug), SegWit v0 (BIP143,
+  `segwitV0()`) and Taproot (BIP341/342, `taproot()`, with an annex and a
+  tapscript leaf, and each input's own spent output) hashes, and hashes the
+  data that the inputs share once per transaction. Signing all inputs of a
+  100-input Taproot transaction takes 18.6M instructions instead of 585.3M
+  with `createTaprootKeySpendSignatureHash()`, and of a legacy one 145.2M
+  instead of 608.1M with `createP2pkhSignatureHash()`.
+- Add the `version` and `locktime` fields to `Transaction`.
 
 ### Changed
 

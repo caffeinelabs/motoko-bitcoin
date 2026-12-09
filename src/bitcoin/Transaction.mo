@@ -174,13 +174,18 @@ module {
   /// - `locktime` — block height or timestamp before which the
   ///   transaction is invalid (`0` to disable).
   public class Transaction(
-    version : Nat32,
+    _version : Nat32,
     _txIns : [TxInput.TxInput],
     _txOuts : [TxOutput.TxOutput],
     _witnesses : [var Witness.Witness],
-    locktime : Nat32,
+    _locktime : Nat32,
   ) {
 
+    /// Transaction format version.
+    public let version : Nat32 = _version;
+    /// Block height or timestamp before which the transaction is invalid
+    /// (`0` to disable).
+    public let locktime : Nat32 = _locktime;
     /// Transaction inputs.
     public let txInputs : [TxInput.TxInput] = _txIns;
     /// Transaction outputs.
@@ -212,7 +217,8 @@ module {
 
     /// Creates the legacy P2PKH signature hash for one input.
     ///
-    /// Currently supports only `SIGHASH_ALL` semantics. Mutates the
+    /// Currently supports only `SIGHASH_ALL` semantics. `Sighash.Cache`'s
+    /// `legacy` supports every hash type and doesn't change the transaction. Mutates the
     /// `script` field of every `txInputs[i]` (clears all of them, then
     /// installs `scriptPubKey` on the input being signed). Callers should
     /// not rely on input scripts being preserved across this call.
@@ -266,6 +272,11 @@ module {
     /// hash computation algorithm is described in
     /// [BIP341](https://github.com/bitcoin/bips/blob/master/bip-0341.mediawiki#user-content-Signature_validation_rules).
     ///
+    /// Assumes that every input spends `scriptPubKey`, and computes only
+    /// `SIGHASH_DEFAULT` without an annex. For inputs that spend different
+    /// scriptPubKeys, other hash types or an annex, use `Sighash.Cache`'s
+    /// `taproot`, which also hashes the shared data once for all inputs.
+    ///
     /// Traps when:
     /// - `txInputIndex.toNat() >= txInputs.size()` (out-of-bounds index),
     /// - any contained `Script` has a `#data` element larger than
@@ -287,6 +298,10 @@ module {
     /// [BIP341](https://github.com/bitcoin/bips/blob/master/bip-0341.mediawiki#user-content-Signature_validation_rules)
     /// and
     /// [BIP342](https://github.com/bitcoin/bips/blob/master/bip-0342.mediawiki).
+    ///
+    /// Assumes that every input spends `scriptPubKey`, and computes only
+    /// `SIGHASH_DEFAULT` without an annex or executed `OP_CODESEPARATOR`.
+    /// For the general case, use `Sighash.Cache`'s `taproot`.
     ///
     /// This method traps if the `leaf_hash` is not 32 bytes long.
     /// Also traps when:
