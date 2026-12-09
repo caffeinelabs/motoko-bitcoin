@@ -8,15 +8,15 @@
 /// import Segwit "mo:bitcoin/Segwit";
 /// ```
 
-import Array "mo:core/Array";
 import Nat "mo:core/Nat";
 import Nat16 "mo:core/Nat16";
 import Nat32 "mo:core/Nat32";
 import Nat8 "mo:core/Nat8";
+import Text "mo:core/Text";
 import { type Result } "mo:core/Types";
 import VarArray "mo:core/VarArray";
 
-import Bech32 "Bech32";
+import Internal "internal/Bech32";
 
 module {
 
@@ -37,8 +37,6 @@ module {
   /// `hrp` is the human-readable prefix that identifies the network
   /// (`"bc"` for mainnet, `"tb"` for testnet, `"bcrt"` for regtest).
   /// Uses Bech32 for witness version 0 and Bech32m for witness version >= 1.
-  /// After encoding, the result is round-tripped through `decode` to verify
-  /// it conforms to BIP173/BIP350.
   ///
   /// Example:
   /// ```motoko include=import
@@ -51,9 +49,9 @@ module {
   /// });
   /// ```
   ///
-  /// Returns `#err(message)` when the bit-group conversion of `program`
-  /// fails (e.g. invalid padding) or when the round-trip `decode` rejects
-  /// the produced address (size or version constraints violated).
+  /// Returns `#err(message)` when the witness version is above 16, the
+  /// program is shorter than 2 or longer than 40 bytes, or a version 0
+  /// program isn't 20 or 32 bytes.
   ///
   /// Traps if `hrp` is empty, contains characters outside `'!'`..`'~'`,
   /// contains uppercase letters, or if the resulting Bech32 string would
@@ -73,33 +71,39 @@ module {
       return #err("Program size does not match witness version.");
     };
 
-    let converted = switch (convertBits(program, 0, 8, 5, true)) {
-      case (#err(msg)) return #err(msg);
-      case (#ok(c)) c;
-    };
-
-    let encoding : Bech32.Encoding = if (version > 0) {
-      #BECH32M;
-    } else {
-      #BECH32;
-    };
-
-    let bech32Result : Text = Bech32.encode(
-      hrp,
-      [[version] : [Nat8], converted].flatten(),
-      encoding,
-    );
-
-    return switch (decode(bech32Result)) {
-      case (#ok((decodedHrp, _))) {
-        // if the following fails, then there is a bug in decoding
-        assert hrp == decodedHrp;
-        #ok(bech32Result);
+    // hrp | '1' | version | program in 5-bit groups | checksum, in one
+    // pass: each group is written and stepped into the checksum as it is
+    // cut from the program. `Internal.start` traps where `Bech32.encode`
+    // does. The checks above are those of `decode`, so the address is valid.
+    let h = hrp.encodeUtf8();
+    let out = Internal.start(h, 1 + (programSize * 8 + 4) / 5);
+    var c = Internal.step(Internal.hrpState(h), version);
+    out[h.size() + 1] := Internal.charset[version.toNat()];
+    var o = (h.size() + 2).toNat32();
+    // `acc` holds the program's bits not yet cut, `bits` of them; the last
+    // group is padded with zeros.
+    var acc : Nat32 = 0;
+    var bits : Nat32 = 0;
+    let ps = programSize.toNat32();
+    var p : Nat32 = 0;
+    while (p < ps) {
+      acc := (acc << 8) | program[p.toNat()].toNat16().toNat32();
+      bits +%= 8;
+      while (bits >= 5) {
+        bits -%= 5;
+        let v = ((acc >> bits) & 31).toNat16().toNat8();
+        c := Internal.step(c, v);
+        out[o.toNat()] := Internal.charset[v.toNat()];
+        o +%= 1;
       };
-      case (#err(msg)) {
-        #err(msg);
-      };
+      p +%= 1;
     };
+    if (bits > 0) {
+      let v = ((acc << (5 -% bits)) & 31).toNat16().toNat8();
+      c := Internal.step(c, v);
+      out[o.toNat()] := Internal.charset[v.toNat()];
+    };
+    #ok(Internal.finish(out, c, if (version == 0) Internal.constant(#BECH32) else Internal.constant(#BECH32M)));
   };
 
   /// Decodes a SegWit address into `(hrp, witnessProgram)`.
@@ -125,31 +129,61 @@ module {
   /// - `"Encoding does not match witness version."` — v0 with Bech32m
   ///   or v1+ with Bech32,
   /// - any error from the bit-group conversion (e.g. invalid padding).
-  // Convert a segwit address into a human-readable part (HRP) and a Witness Program.
-  // Decodes using Bech32.
   public func decode(address : Text) : Result<(Text, WitnessProgram), Text> {
-    let (encoding, decodedHrp, data) = switch (Bech32.decode(address)) {
-      case (#ok res) {
-        res;
+    // `Bech32.decode` and the regrouping of the values after the version
+    // into bytes, in one pass over the address. The errors and their order
+    // are those of `Bech32.decode`, then of the checks below.
+    let s = address.encodeUtf8();
+    let hrp = switch (Internal.split(s)) {
+      case (#ok h) h;
+      case (#err msg) return #err(msg);
+    };
+    let n32 = s.size().toNat32();
+    var c = Internal.hrpState(hrp);
+    // The values: the version, then the program's groups of five bits,
+    // taken eight at a time (the low `bits` of `acc` are left over), then
+    // the checksum. The last invalid character is the error.
+    let first = hrp.size().toNat32() +% 1;
+    let m = n32 -% first -% 6; // the values before the checksum
+    let convertedData = VarArray.repeat<Nat8>(0, if (m == 0) 0 else ((m -% 1) *% 5 / 8).toNat());
+    var invalid : ?Nat8 = null;
+    var version : Nat8 = 0;
+    var acc : Nat32 = 0;
+    var bits : Nat32 = 0;
+    var o : Nat32 = 0;
+    let checksumStart = n32 -% 6;
+    var i = first;
+    while (i < n32) {
+      let ch = s[i.toNat()];
+      let v = Internal.reverseCharset[ch.toNat()];
+      if (v == 255) invalid := ?ch;
+      c := Internal.step(c, v);
+      if (i == first) version := v else if (i < checksumStart) {
+        acc := (acc << 5) | (v & 31).toNat16().toNat32();
+        bits +%= 5;
+        if (bits >= 8) {
+          bits -%= 8;
+          convertedData[o.toNat()] := ((acc >> bits) & 0xff).toNat16().toNat8();
+          o +%= 1;
+        };
       };
-      case (#err msg) {
-        return #err(msg);
-      };
+      i +%= 1;
+    };
+    let encoding = switch (Internal.verify(c, invalid)) {
+      case (#ok e) e;
+      case (#err msg) return #err(msg);
     };
 
-    if (data.size() == 0 or data.size() > 65) {
+    if (m == 0 or m > 65) {
       return #err("Invalid data length.");
     };
-
-    let version : Nat8 = data[0];
 
     if (version > 16) {
       return #err("Invalid witness version.");
     };
 
-    let convertedData = switch (convertBits(data, 1, 5, 8, false)) {
-      case (#err(msg)) return #err(msg);
-      case (#ok(d)) d;
+    if (bits >= 5 or (acc << (8 -% bits)) & 0xff != 0) {
+      return #err("Invalid Padding");
     };
 
     let convertedDataSize : Nat = convertedData.size();
@@ -171,53 +205,6 @@ module {
       return #err("Encoding does not match witness version.");
     };
 
-    #ok(decodedHrp, { version; program = convertedData });
-  };
-
-  // Convert between two bases that are power of 2.
-  func convertBits(
-    data : [Nat8],
-    start : Nat,
-    from : Nat32,
-    to : Nat32,
-    pad : Bool,
-  ) : Result<[Nat8], Text> {
-
-    var acc : Nat32 = 0;
-    var bits : Nat32 = 0;
-    let maxv : Nat32 = (1 << to) - 1;
-    let dataSize = data.size();
-    let output = VarArray.repeat<Nat8>(0, (dataSize - start) * from.toNat() / to.toNat() + 1);
-    var outputLen : Nat = 0;
-
-    var pos = start;
-    while (pos < dataSize) {
-      let v : Nat32 = data[pos].toNat16().toNat32();
-
-      if ((v >> from) != 0) {
-        return #err("Invalid input value: " # data[pos].toNat().toText());
-      };
-
-      acc := (acc << from) | v;
-      bits += from;
-
-      while (bits >= to) {
-        bits -= to;
-        output[outputLen] := ((acc >> bits) & maxv).toNat16().toNat8();
-        outputLen += 1;
-      };
-      pos += 1;
-    };
-
-    if (pad) {
-      if (bits > 0) {
-        output[outputLen] := ((acc << (to - bits)) & maxv).toNat16().toNat8();
-        outputLen += 1;
-      };
-    } else if (bits >= from or ((acc << (to - bits)) & maxv) != 0) {
-      return #err("Invalid Padding");
-    };
-
-    #ok(Array.tabulate<Nat8>(outputLen, func(i) = output[i]));
+    #ok(Internal.ascii(hrp), { version; program = convertedData.toArray() });
   };
 };

@@ -59,16 +59,16 @@ module {
   /// ```
   ///
   /// Returns `null` when:
+  /// - `input` contains a character outside the Base58 alphabet (see
+  ///   `Base58.decodeOpt`),
   /// - the Base58 decoding of `input` produces fewer than 4 bytes (so there
   ///   is no room for the 4-byte checksum), or
   /// - the trailing 4 checksum bytes do not match the double-SHA256 of the
   ///   payload.
   ///
-  /// Traps if `input` contains any character outside the Base58 alphabet
-  /// (propagated from `Base58.decode`). For fully graceful parsing of
-  /// arbitrary user input, validate the character set first.
+  /// Never traps.
   public func decode(input : Text) : ?[Nat8] {
-    let decoded : [Nat8] = Base58.decode(input);
+    let ?decoded = Base58.decodeOpt(input) else return null;
 
     if (decoded.size() < 4) {
       return null;

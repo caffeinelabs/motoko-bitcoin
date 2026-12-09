@@ -28,6 +28,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Speed up `Base58.encode()` (21–57% fewer instructions for 10- to 128-byte
   inputs) and `Base58.decode()` (15–49%), and with them Base58Check, with up to
   43% less heap.
+- `Base58.decodeOpt()` decodes in one pass instead of checking the alphabet
+  first; `Base58.decode()` now wraps it.
+- Speed up Bech32 and SegWit addresses: `Segwit.encode()` takes 89% fewer
+  instructions and `Segwit.decode()` 69% fewer, `Bech32.encode()` 71–78%
+  and `Bech32.decode()` 62–72%, with 70–92% less heap. `Segwit.encode()` no
+  longer decodes the address it produces to check it.
+
+### Fixed
+
+- `Base58Check.decode()` returns `null` instead of trapping on a character
+  outside the Base58 alphabet. So does `Bip32.parse()`, which also returns
+  `null` instead of trapping when the Base58Check payload is shorter than 78
+  bytes.
+
+### Fixed
+
+- `Address.scriptPubKey()`, and with it `Bitcoin.buildTransaction()`, built
+  `OP_1 <program>` for every SegWit address, so a P2WPKH or P2WSH destination
+  became a version 1 output that anyone could spend or no one could. It now
+  builds `OP_n <program>` for witness version `n`.
+- `P2tr.makeScriptFromP2trKeyAddress()` returns an error for SegWit addresses
+  that aren't P2TR instead of a version 1 script.
 
 ## [0.3.1] - 2026-12-03
 

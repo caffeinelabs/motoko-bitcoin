@@ -178,6 +178,18 @@ let derivationVectors : [DerivationVector] = [
 
 let parseInvalidDataVectors = [
   {
+    reason = "character outside the Base58 alphabet";
+    data = "xpub661MyMwAqRbcEYS8w7XLSVeEsBXy79zSzH1J8vCdxAZningWLdN3zgtU6LBpB85b3D2yc8sfvZU521AAwdZafEz7mnzBBsz4wKY5fTtTQB0";
+  },
+  {
+    reason = "Base58Check payload of only the 4-byte version";
+    data = "kz9795HmHu";
+  },
+  {
+    reason = "Base58Check payload of 77 bytes, one short";
+    data = "Deb7pNXSbX7qSvc2e6H2WC5foCmB2d9sGkuPW5yWZ1b11vHdhFZ1mAfAhgHbwkPBwLCbRnLMDX8oZaD4y6TH21YC9vtrjJvLbmUUkUkGXY1BZF";
+  },
+  {
     reason = "private keys are not supported";
     data = "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi";
   },

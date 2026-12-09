@@ -227,5 +227,11 @@ test(
     assert (Base58.decodeOpt("l") == null);
     assert (Base58.decodeOpt("1MmqjDhakEfJd9r5BoDhPApCpA75Em17G0") == null);
     assert (Base58.decodeOpt("hello!") == null);
+    // Inside a chunk of five digits and in the shorter first chunk.
+    assert (Base58.decodeOpt("2222222220") == null);
+    assert (Base58.decodeOpt("022222") == null);
+    // Embedded space and non-ASCII bytes.
+    assert (Base58.decodeOpt("1MmqjDhakEfJd9r5Bo DhPApCpA75Em17GA") == null);
+    assert (Base58.decodeOpt("2é") == null);
   },
 );
