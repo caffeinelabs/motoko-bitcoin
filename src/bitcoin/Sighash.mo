@@ -191,9 +191,10 @@ module {
     /// The legacy signature hash (Core's `SignatureHash` for
     /// `SigVersion::BASE`) of input `txInputIndex`, for bare scripts such
     /// as P2PKH and for P2SH. `scriptCode` is the script being executed
-    /// (the scriptPubKey, or the redeem script for P2SH); its
-    /// `OP_CODESEPARATOR`s are removed. `sigHashType` is the full 32-bit
-    /// hash type, appended as is.
+    /// (the scriptPubKey, or the redeem script for P2SH) from just after
+    /// the last executed `OP_CODESEPARATOR`, or the whole script if none
+    /// was executed. Any `OP_CODESEPARATOR`s left in it are removed.
+    /// `sigHashType` is the full 32-bit hash type, appended as is.
     ///
     /// Supports every hash type: `SIGHASH_ALL`, `SIGHASH_NONE` and
     /// `SIGHASH_SINGLE`, each with or without `SIGHASH_ANYONECANPAY`. For
