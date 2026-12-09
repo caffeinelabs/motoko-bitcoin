@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Speed up `Base58.encode()` (21–57% fewer instructions for 10- to 128-byte
+  inputs) and `Base58.decode()` (15–49%), and with them Base58Check, with up to
+  43% less heap.
 - Speed up Bech32 and SegWit addresses: `Segwit.encode()` takes 89% fewer
   instructions and `Segwit.decode()` 69% fewer, `Bech32.encode()` 71–78%
   and `Bech32.decode()` 62–72%, with 70–92% less heap. `Segwit.encode()` no
