@@ -37,10 +37,13 @@ module {
   /// for more details).
   ///
   /// Never traps. Returns `#err(message)` propagated from `Segwit.decode`
-  /// when `address` is not a valid SegWit string.
+  /// when `address` is not a valid SegWit string, and
+  /// `#err("Not a P2TR address.")` when it is a SegWit address of another
+  /// kind (a witness version other than 1, or a program that isn't 32 bytes).
   public func makeScriptFromP2trKeyAddress(address : P2trKeyAddress) : Result<Script, Text> {
     switch (Segwit.decode(address)) {
-      case (#ok(_, { version = _; program })) {
+      case (#ok(_, { version; program })) {
+        if (version != 1 or program.size() != 32) return #err("Not a P2TR address.");
         #ok([
           #opcode(#OP_1),
           // #opcode(#OP_PUSHBYTES_32) is implicit and added by the

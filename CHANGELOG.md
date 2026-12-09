@@ -22,6 +22,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `null` instead of trapping when the Base58Check payload is shorter than 78
   bytes.
 
+### Fixed
+
+- `Address.scriptPubKey()`, and with it `Bitcoin.buildTransaction()`, built
+  `OP_1 <program>` for every SegWit address, so a P2WPKH or P2WSH destination
+  became a version 1 output that anyone could spend or no one could. It now
+  builds `OP_n <program>` for witness version `n`.
+- `P2tr.makeScriptFromP2trKeyAddress()` returns an error for SegWit addresses
+  that aren't P2TR instead of a version 1 script.
+
 ## [0.3.1] - 2026-12-03
 
 ### Added
