@@ -11,7 +11,7 @@
 
 import Array "mo:core/Array";
 import Blob "mo:core/Blob";
-import Nat16 "mo:core/Nat16";
+import Nat "mo:core/Nat";
 import Nat32 "mo:core/Nat32";
 import Nat64 "mo:core/Nat64";
 import Nat8 "mo:core/Nat8";
@@ -30,7 +30,7 @@ module {
   ];
 
   // prettier-ignore
-  private let mapBase58 : [Nat] = [
+  private let mapBase58 : [Nat64] = [
     255,255,255,255,255,255,255,255, 255,255,255,255,255,255,255,255,
     255,255,255,255,255,255,255,255, 255,255,255,255,255,255,255,255,
     255,255,255,255,255,255,255,255, 255,255,255,255,255,255,255,255, 255, 0,
@@ -49,7 +49,7 @@ module {
     255,255,255,255,255,255,255,255,
   ];
 
-  func arrayToText(arr : [Nat8]) : Text {
+  func arrayToText(arr : [var Nat8]) : Text {
     switch (arr.toBlob().decodeUtf8()) {
       case (?t) t;
       case null Runtime.trap("unreachable");
@@ -162,86 +162,66 @@ module {
     };
     let digitCount : Nat = endPos - pos;
 
-    // Allocate base256 buffer: log(58)/log(256) ≈ 733/1000.
-    let size : Nat = digitCount * 733 / 1000 + 1;
-    let b256 : [var Nat16] = VarArray.repeat<Nat16>(0x00, size);
-    var length : Nat = 0;
-
-    // Process leading remainder digits (digitCount % 8) one at a time.
-    let remainder = digitCount % 8;
-    var rem : Nat = 0;
-    while (rem < remainder) {
-      var carry : Nat16 = Nat16.fromIntWrap(mapBase58[input[pos].toNat()]);
-      assert (carry != 0xff);
-
-      var i : Nat = 0;
-      var j : Nat = size - 1;
-      label inner while (carry != 0 or i < length) {
-        carry +%= 58 * b256[j];
-        b256[j] := (carry & 0xff);
-        carry >>= 8;
-        i += 1;
-        if (j == 0) break inner;
-        j -= 1;
-      };
-
-      assert (carry == 0);
-      length := i;
-      pos += 1;
-      rem += 1;
-    };
-
-    // Process full batches of 8 digits: b256 = b256 * 58^8 + v.
-    // 58^8 = 128_063_081_718_016. Max carry < 2^55, fits in Nat64.
+    // The number in limbs of 32 bits, most significant first, and up to
+    // five digits at a time: b256 = b256 * 58^5 + v. A limb times 58^5 plus
+    // a carry fits in 64 bits. The first chunk takes the 1 to 5 digits over
+    // a multiple of 5; the number is still 0 then, so the scale is moot.
+    // log(58)/log(256) ≈ 733/1000.
+    let size : Nat = (digitCount * 733 / 1000 + 1) / 4 + 1;
+    let limbs = VarArray.repeat<Nat64>(0, size);
+    var length : Nat = 0; // the limbs in use, at the end
+    var next = pos + (digitCount + 4) % 5 + 1;
     while (pos < endPos) {
-      let d0 = Nat64.fromIntWrap(mapBase58[input[pos].toNat()]);
-      let d1 = Nat64.fromIntWrap(mapBase58[input[pos + 1].toNat()]);
-      let d2 = Nat64.fromIntWrap(mapBase58[input[pos + 2].toNat()]);
-      let d3 = Nat64.fromIntWrap(mapBase58[input[pos + 3].toNat()]);
-      let d4 = Nat64.fromIntWrap(mapBase58[input[pos + 4].toNat()]);
-      let d5 = Nat64.fromIntWrap(mapBase58[input[pos + 5].toNat()]);
-      let d6 = Nat64.fromIntWrap(mapBase58[input[pos + 6].toNat()]);
-      let d7 = Nat64.fromIntWrap(mapBase58[input[pos + 7].toNat()]);
-      assert (
-        d0 != 0xff and d1 != 0xff and d2 != 0xff and d3 != 0xff and d4 != 0xff and d5 != 0xff and d6 != 0xff and d7 != 0xff
-      );
-
-      var carry : Nat64 = (((((((d0 *% 58 +% d1) *% 58 +% d2) *% 58 +% d3) *% 58 +% d4) *% 58 +% d5) *% 58 +% d6) *% 58 +% d7);
-
-      var i : Nat = 0;
-      var j : Nat = size - 1;
-      label inner while (carry != 0 or i < length) {
-        carry +%= 128_063_081_718_016 *% b256[j].toNat32().toNat64();
-        b256[j] := (carry & 0xff).toNat32().toNat16();
-        carry >>= 8;
-        i += 1;
-        if (j == 0) break inner;
-        j -= 1;
+      var carry : Nat64 = 0;
+      if (next == pos + 5) {
+        let d0 = mapBase58[input[pos].toNat()];
+        let d1 = mapBase58[input[pos + 1].toNat()];
+        let d2 = mapBase58[input[pos + 2].toNat()];
+        let d3 = mapBase58[input[pos + 3].toNat()];
+        let d4 = mapBase58[input[pos + 4].toNat()];
+        assert ((d0 | d1 | d2 | d3 | d4) < 64); // a digit is under 58, 255 isn't
+        carry := (((d0 *% 58 +% d1) *% 58 +% d2) *% 58 +% d3) *% 58 +% d4;
+        pos += 5;
+      } else while (pos < next) {
+        let d = mapBase58[input[pos].toNat()];
+        assert (d != 255);
+        carry := carry *% 58 +% d;
+        pos += 1;
       };
-
-      assert (carry == 0);
-      length := i;
-      pos += 8;
+      next += 5;
+      let first = size - length : Nat;
+      var j = size;
+      while (j > first) {
+        j -= 1;
+        carry +%= limbs[j] *% 656_356_768;
+        limbs[j] := carry & 0xffff_ffff;
+        carry >>= 32;
+      };
+      while (carry != 0) {
+        j -= 1;
+        limbs[j] := carry & 0xffff_ffff;
+        carry >>= 32;
+      };
+      length := size - j : Nat;
     };
 
-    // Skip trailing spaces.
-    while (pos < inputSize and input[pos] == 0x20) {
-      pos += 1;
+    // The bytes: the top limb's without its leading zeros, then four for
+    // each of the others.
+    var top = if (length == 0) 0 : Nat64 else limbs[size - length];
+    var lead = 0;
+    while (top != 0) {
+      lead += 1;
+      top >>= 8;
     };
-
-    // Check all input was consumed.
-    assert (pos == inputSize);
-
-    // Skip leading zeroes in base256 result.
-    var start : Nat = size - length;
-    while (start < size and b256[start] == 0) {
-      start += 1;
-    };
-
+    let total = if (length == 0) zeroes else zeroes + lead + 4 * (length - 1 : Nat);
+    let first = size - length : Nat;
     Array.tabulate<Nat8>(
-      zeroes + size - start,
+      total,
       func(i) {
-        if (i < zeroes) 0x00 else b256[i + start - zeroes].toNat8();
+        if (i < zeroes) return 0x00;
+        // Pad the top limb to four bytes; then byte m is in limb m / 4.
+        let m = (i + 4 - lead - zeroes : Nat).toNat32();
+        (limbs[first + (m >> 2).toNat()] >> ((3 - (m & 3)) << 3).toNat64() & 0xff).toNat8();
       },
     );
   };
@@ -259,7 +239,6 @@ module {
   /// Never traps. Accepts any byte array, including the empty array.
   public func encode(input : [Nat8]) : Text {
     let inputSize = input.size();
-    var length : Nat = 0;
     var pos : Nat = 0;
 
     // Skip & count leading zeroes.
@@ -268,70 +247,59 @@ module {
     };
     let zeroes : Nat = pos;
 
-    // Allocate enough space in big-endian base58 representation:
-    // log(256) / log(58), rounded up.
+    // The number in limbs of five base-58 digits (under 58^5), most
+    // significant first, and up to four bytes at a time: b58 = b58 * 2^32 + v.
+    // A limb times 2^32 plus a carry fits in 64 bits. The first chunk takes
+    // the 1 to 4 bytes over a multiple of 4; the number is still 0 then, so
+    // the scale is moot. log(256) / log(58), rounded up.
     let bytesCount : Nat = inputSize - pos;
-    let size : Nat = bytesCount * 138 / 100 + 1;
-    let b58 : [var Nat16] = VarArray.repeat<Nat16>(0, size);
-
-    // Process leading remainder bytes (bytesCount % 7) one at a time.
-    let remainder = bytesCount % 7;
-    var rem : Nat = 0;
-    while (rem < remainder) {
-      var carry : Nat16 = input[pos].toNat16();
-      var i : Nat = 0;
-      var b58Pointer : Nat = size - 1;
-      label inner while (carry != 0 or i < length) {
-        carry +%= 256 *% b58[b58Pointer];
-        b58[b58Pointer] := carry % 58;
-        carry /= 58;
-        i += 1;
-        if (b58Pointer == 0) break inner;
-        b58Pointer -= 1;
-      };
-      assert (carry == 0);
-      length := i;
-      pos += 1;
-      rem += 1;
-    };
-
-    // Process full batches of 7 bytes: b58 = b58 * 256^7 + v.
-    // 256^7 = 72_057_594_037_927_936. Max carry < 2^62, fits in Nat64.
+    let size : Nat = (bytesCount * 138 / 100 + 1) / 5 + 1;
+    let limbs = VarArray.repeat<Nat64>(0, size);
+    var length : Nat = 0; // the limbs in use, at the end
+    var next = pos + (bytesCount + 3) % 4 + 1;
     while (pos < inputSize) {
-      var carry : Nat64 = Nat64.fromIntWrap(input[pos].toNat()) << 48 | Nat64.fromIntWrap(input[pos + 1].toNat()) << 40 | Nat64.fromIntWrap(input[pos + 2].toNat()) << 32 | Nat64.fromIntWrap(input[pos + 3].toNat()) << 24 | Nat64.fromIntWrap(input[pos + 4].toNat()) << 16 | Nat64.fromIntWrap(input[pos + 5].toNat()) << 8 | Nat64.fromIntWrap(input[pos + 6].toNat());
-
-      var i : Nat = 0;
-      var b58Pointer : Nat = size - 1;
-      label inner while (carry != 0 or i < length) {
-        carry +%= 72_057_594_037_927_936 *% b58[b58Pointer].toNat32().toNat64();
-        b58[b58Pointer] := (carry % 58).toNat32().toNat16();
-        carry /= 58;
-        i += 1;
-        if (b58Pointer == 0) break inner;
-        b58Pointer -= 1;
+      var carry : Nat64 = 0;
+      while (pos < next) {
+        carry := carry << 8 | input[pos].toNat64();
+        pos += 1;
       };
-      assert (carry == 0);
-      length := i;
-      pos += 7;
+      next += 4;
+      let first = size - length : Nat;
+      var j = size;
+      while (j > first or carry != 0) {
+        j -= 1;
+        carry +%= limbs[j] << 32;
+        let q = carry / 656_356_768;
+        limbs[j] := carry -% q *% 656_356_768;
+        carry := q;
+      };
+      length := size - j : Nat;
     };
 
-    // Skip leading zeroes in base58 result.
-    var b58Pointer : Nat = size - length;
-    while (b58Pointer < size and b58[b58Pointer] == 0) {
-      b58Pointer += 1;
+    // The digits: the top limb's without its leading zeros, then five for
+    // each of the others.
+    var top = if (length == 0) 0 : Nat64 else limbs[size - length];
+    var lead = 0;
+    while (top != 0) {
+      lead += 1;
+      top /= 58;
     };
-
-    let outputBytes = Array.tabulate<Nat8>(
-      zeroes + size - b58Pointer,
-      func(i) {
-        if (i < zeroes) {
-          0x31 : Nat8;
-        } else {
-          base58Alphabet[b58[b58Pointer + i - zeroes].toNat()];
-        };
-      },
-    );
-
-    arrayToText(outputBytes);
+    let total = if (length == 0) zeroes else zeroes + lead + 5 * (length - 1 : Nat);
+    let first = size - length : Nat;
+    let digits = VarArray.repeat<Nat8>(0x31, total); // '1'
+    var o = total;
+    var j = size;
+    while (o > zeroes) {
+      j -= 1;
+      var limb = limbs[j];
+      var d = if (j == first) lead else 5;
+      while (d > 0) {
+        d -= 1;
+        o -= 1;
+        digits[o] := base58Alphabet[(limb % 58).toNat()];
+        limb /= 58;
+      };
+    };
+    arrayToText(digits);
   };
 };
