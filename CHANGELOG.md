@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compressed key. `Ecdsa.verify()` is now SHA-256 followed by
   `verifyHash()`, with no change in behavior.
 
+### Changed
+
+- Speed up `Base58.encode()` (21–57% fewer instructions for 10- to 128-byte
+  inputs) and `Base58.decode()` (15–49%), and with them Base58Check, with up to
+  43% less heap.
+
 ## [0.3.1] - 2026-12-03
 
 ### Added
