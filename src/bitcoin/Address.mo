@@ -7,15 +7,22 @@
 /// import Address "mo:bitcoin/bitcoin/Address";
 /// ```
 
+import Nat8 "mo:core/Nat8";
 import { type Result } "mo:core/Types";
 
 import Segwit "../Segwit";
 import P2pkh "P2pkh";
-import P2tr "P2tr";
 import Script "Script";
 import Types "Types";
 
 module {
+  // The opcode that pushes witness version n, at index n.
+  // prettier-ignore
+  let witnessVersionOpcodes : [Script.Opcode] = [
+    #OP_0, #OP_1, #OP_2, #OP_3, #OP_4, #OP_5, #OP_6, #OP_7, #OP_8,
+    #OP_9, #OP_10, #OP_11, #OP_12, #OP_13, #OP_14, #OP_15, #OP_16,
+  ];
+
   /// Parses textual address data into a typed address variant.
   ///
   /// First tries SegWit (Bech32/Bech32m) decoding. If that fails, falls back
@@ -52,9 +59,12 @@ module {
   /// Never traps. Returns `#err(...)` when:
   /// - `address` is `#p2tr_script`, which is not yet supported (returns
   ///   `#err("Calling scriptPubKey on an unknown address type")`).
-  /// - The underlying `P2pkh.makeScript` or
-  ///   `P2tr.makeScriptFromP2trKeyAddress` call fails (e.g. malformed
-  ///   address text).
+  /// - The underlying `P2pkh.makeScript` or `Segwit.decode` call fails
+  ///   (e.g. malformed address text).
+  ///
+  /// For a SegWit address (`#p2tr_key`) of any witness version, the script
+  /// is `OP_n <program>` for witness version `n`: `OP_0 <20 bytes>` for
+  /// P2WPKH, `OP_0 <32 bytes>` for P2WSH, `OP_1 <32 bytes>` for P2TR.
   public func scriptPubKey(
     address : Types.Address
   ) : Result<Script.Script, Text> {
@@ -62,8 +72,14 @@ module {
       case (#p2pkh p2pkhAddr) {
         return P2pkh.makeScript(p2pkhAddr);
       };
-      case (#p2tr_key p2trKeyAddr) {
-        P2tr.makeScriptFromP2trKeyAddress(p2trKeyAddr);
+      case (#p2tr_key segwitAddr) {
+        // Any SegWit address: OP_n for witness version n, then the program.
+        switch (Segwit.decode(segwitAddr)) {
+          case (#ok(_, { version; program })) {
+            #ok([#opcode(witnessVersionOpcodes[version.toNat()]), #data(program)]);
+          };
+          case (#err msg) #err msg;
+        };
       };
       case (_) {
         return #err "Calling scriptPubKey on an unknown address type";

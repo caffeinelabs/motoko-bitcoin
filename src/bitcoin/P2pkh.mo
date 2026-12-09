@@ -7,7 +7,6 @@
 import Array "mo:core/Array";
 import { type Result; type Iter } "mo:core/Types";
 
-import Base58 "../Base58";
 import Base58Check "../Base58Check";
 import ByteUtils "../ByteUtils";
 import Hash "../Hash";
@@ -102,10 +101,6 @@ module {
   /// - the decoded payload does not contain a version byte followed by
   ///   exactly 20 hash bytes — `"Could not decode address."`.
   public func decodeAddress(address : Address) : Result<DecodedAddress, Text> {
-
-    if (not Base58.isBase58Alphabet(address)) {
-      return #err("Could not base58 decode address.");
-    };
 
     let decoded : Iter<Nat8> = switch (Base58Check.decode(address)) {
       case (?b58decoded) {

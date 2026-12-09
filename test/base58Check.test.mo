@@ -201,3 +201,14 @@ test(
     };
   },
 );
+
+test(
+  "decode returns null for characters outside the Base58 alphabet",
+  func() {
+    assert (Base58Check.decode("0") == null);
+    assert (Base58Check.decode("1MmqjDhakEfJd9r5BoDhPApCpA75Em17G0") == null);
+    assert (Base58Check.decode("1MmqjDhakEfJd9r5Bo DhPApCpA75Em17GA") == null);
+    assert (Base58Check.decode("1MmqjDhakEfJd9r5BoDhPApCpA75Em17Gé") == null);
+    assert (Base58Check.decode("hello!") == null);
+  },
+);
