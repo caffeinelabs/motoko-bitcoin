@@ -164,6 +164,27 @@ let valid : Bool = Ecdsa.verifyBitcoin(signature, publicKey, sighash);
 
 ```
 
+Signature hashes of every input of a transaction, for any hash type: one
+`Sighash.Cache` per transaction hashes the data that all inputs share once.
+Taproot needs every spent output; legacy and SegWit v0 don't:
+
+```motoko
+import Sighash "mo:bitcoin/bitcoin/Sighash";
+import Transaction "mo:bitcoin/bitcoin/Transaction";
+import TxOutput "mo:bitcoin/bitcoin/TxOutput";
+
+func sighashes(tx : Transaction.Transaction, spent : [TxOutput.TxOutput]) {
+  let cache = Sighash.Cache(tx, spent);
+  // Taproot key path, SIGHASH_DEFAULT: null for an invalid hash type.
+  let taproot : ?[Nat8] = cache.taproot(0, 0x00, null, null);
+  // SegWit v0 (BIP143), P2WPKH, SIGHASH_ALL.
+  let segwit : [Nat8] = cache.segwitV0(1, Sighash.p2wpkhScriptCode(/* 20-byte key hash */ []), spent[1].amount, 0x01);
+  // Legacy, SIGHASH_SINGLE | SIGHASH_ANYONECANPAY.
+  let legacy : [Nat8] = cache.legacy(2, spent[2].scriptPubKey, 0x83);
+};
+
+```
+
 ## Testing
 
 Run all tests:
